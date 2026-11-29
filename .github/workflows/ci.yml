@@ -17,6 +17,7 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npm test
+        env: { BUDGET: '90000' }  # [S22] the engine's random setups (C5) play for 90 s (nightly.yml: 25 min)
 
   # The Flutter app and the Dart engine: the Dart engine must replay the TypeScript engine's shared test games.
   app:

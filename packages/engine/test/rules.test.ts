@@ -211,12 +211,16 @@ test('discussion timer: start, pause, +1 minute, reset', () => {
   s = must(s, { t: 'timer', op: 'reset' }).state;
   assert.deepEqual(viewFor(s, 'table', 0).timer, { left: 180 });
 });
+// [S22] the MVP by points (his rulings T6-T7); the rule's own tests: s22.test.ts
 test('MVP', () => {
-  assert.deepEqual(mvp({ winner: 'mafia', roles: ['citizen', 'mafia', 'mafia'], alive: [true, false, true], stats: { first: null, kills: [], outs: [], saves: [], caught: [] } }), { seat: 2, why: 'mafia' });
-  assert.deepEqual(mvp({ winner: 'mafia', roles: ['citizen', 'mafia'], alive: [true, false], stats: { first: null, kills: [], outs: [], saves: [], caught: [] } }), { seat: 1, why: 'mafia2' });
-  assert.deepEqual(mvp({ winner: 'citizens', roles: ['detective', 'mafia', 'doctor'], alive: [true, false, true], stats: { first: null, kills: [], outs: [], saves: [2], caught: [[0, 1]] } }), { seat: 0, why: 'det', n: 1 });
-  assert.deepEqual(mvp({ winner: 'citizens', roles: ['detective', 'mafia', 'doctor'], alive: [true, false, true], stats: { first: null, kills: [], outs: [], saves: [2, 2], caught: [] } }), { seat: 2, why: 'doc', n: 2 });
-  assert.deepEqual(mvp({ winner: 'citizens', roles: ['citizen', 'mafia', 'doctor'], alive: [false, false, true], stats: { first: null, kills: [], outs: [], saves: [], caught: [] } }), { seat: 2, why: 'surv' });
+  const alive1 = [{ k: 'alive', n: 1, pts: 1 }];
+  assert.deepEqual(mvp({ winner: 'mafia', roles: ['citizen', 'mafia', 'mafia'], alive: [true, false, true], stats: { first: null, kills: [], outs: [], saves: [], caught: [] } }), { seat: 2, why: 'points', n: 1, parts: alive1 });
+  assert.deepEqual(mvp({ winner: 'mafia', roles: ['citizen', 'mafia'], alive: [true, false], stats: { first: null, kills: [], outs: [], saves: [], caught: [] } }), { seat: 1, why: 'last' });
+  assert.deepEqual(mvp({ winner: 'citizens', roles: ['detective', 'mafia', 'doctor'], alive: [true, false, true], stats: { first: null, kills: [], outs: [], saves: [2], caught: [[0, 1]] } }),
+    { seat: 0, why: 'points', n: 4, parts: [{ k: 'caught', n: 1, pts: 3 }] }, 'a tie on points goes to the lower seat');
+  assert.deepEqual(mvp({ winner: 'citizens', roles: ['detective', 'mafia', 'doctor'], alive: [true, false, true], stats: { first: null, kills: [], outs: [], saves: [2, 2], caught: [] } }),
+    { seat: 2, why: 'points', n: 7, parts: [{ k: 'saves', n: 2, pts: 6 }] });
+  assert.deepEqual(mvp({ winner: 'citizens', roles: ['citizen', 'mafia', 'doctor'], alive: [false, false, true], stats: { first: null, kills: [], outs: [], saves: [], caught: [] } }), { seat: 2, why: 'points', n: 1, parts: alive1 });
 });
 test('apply never changes the state it is given; refused actions change nothing', () => {
   const s = g8(), before = JSON.stringify(s);

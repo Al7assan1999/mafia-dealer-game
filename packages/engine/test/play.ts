@@ -1,5 +1,6 @@
 // One random game from a seed, checking what must always hold after every action. Returns its record.
 import assert from 'node:assert/strict';
+import { mvpOk } from './explore.ts';
 import { apply, createGame, validateSetup, DEFAULT_RULES, hasFramer, hasSilencer, mafiaRange, winnerOf, maxMafia, MODE_MIN, MODES, seeded, startRecord, step, viewFor, type Action, type GameRecord, type GameState, type Mode, type Rules, type SeatView } from '../src/index.ts';
 
 const alive = (s: GameState) => s.alive.map((a, i) => (a ? i : -1)).filter(i => i >= 0);
@@ -59,7 +60,7 @@ export function play(seed: number, fix?: Fix): { steps: number; rec: GameRecord;
     else assert.ok(!hasFramer(mode, n));
     if (s.silencer !== undefined) assert.ok(s.roles[s.silencer] === 'mafia' && s.silencer !== s.sheikh && s.silencer !== s.framer && hasSilencer(mode, n), 'the Silencer');
     else assert.ok(!hasSilencer(mode, n));
-    if (s.phase === 'end') assert.equal(s.hunt ?? null, null);
+    if (s.phase === 'end') { assert.equal(s.hunt ?? null, null); mvpOk(s, `seed ${seed}`); }
     for (const x of s.mayors ?? []) assert.equal(s.roles[x], 'mayor');
     const powers = ['doctor', 'bodyguard', 'detective', 'sniper', 'mafia', 'killer', 'cupid'];
     if (full) for (const e of s.log) if (e.t === 'night') {

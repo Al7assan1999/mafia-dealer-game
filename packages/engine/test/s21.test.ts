@@ -178,7 +178,9 @@ test('the Lovers win: a mixed couple, the last two; the MVP is the first of the 
   g.night({ 1: 6, 2: 2, 3: 2 }); g.day(2);                           // P7 dies; the Doctor voted out
   g.night({ 1: 3, 3: 1 }); g.day(4);                                 // the Detective dies; Cupid voted out
   assert.equal(g.s.winner, 'lovers');
-  assert.deepEqual(mvp({ winner: 'lovers', roles: g.s.roles, alive: g.s.alive, stats: g.s.stats }), { seat: 1, why: 'lovers' });
+  // [S22] the one of the two with more points: P2's kills that landed
+  const best = mvp({ winner: 'lovers', roles: g.s.roles, alive: g.s.alive, stats: g.s.stats });
+  assert.deepEqual([best?.seat, best?.why], [1, 'lovers']); assert.equal(best?.parts?.find(x => x.k === 'hits')?.n, 3);
 });
 
 test('E-S, R8: the Silencer: not himself, teammates allowed, not twice running; announced; the silenced player abstains; a removed Silencer silences nobody', () => {

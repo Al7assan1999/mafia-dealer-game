@@ -182,7 +182,8 @@ test('S18-4: the Bodyguard mode, the Sniper and Jester modes\' optional Bodyguar
 
 test('the Player of the game can be a Bodyguard who took the hit', () => {
   assert.deepEqual(mvp({ winner: 'citizens', roles: [M, B, C, C], alive: [false, true, true, true],
-    stats: { first: null, kills: [], outs: [0], saves: [], caught: [], guards: [[1, 2], [1, 3]] } }), { seat: 1, why: 'guard', n: 2 });
+    stats: { first: null, kills: [], outs: [0], saves: [], caught: [], guards: [[1, 2], [1, 3]] } }),
+    { seat: 1, why: 'points', n: 7, parts: [{ k: 'guards', n: 2, pts: 6 }] });  // [S22] by points
 });
 
 test('records: a 1.1.0 game replays; a Bodyguard without the 1.1.0 rules, or rv in a game before 1.0.0, is refused', () => {

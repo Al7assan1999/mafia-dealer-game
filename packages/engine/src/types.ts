@@ -57,6 +57,13 @@ export interface Stats {
   hunts?: [number, number][];    // [hunter, target] (1.3.0)
   lovers?: [number, number];     // 1.4.0: Cupid's couple (who won with the Lovers)
   hearts?: number[];             // 1.4.0: who died of a broken heart
+  // 1.5.0, for the MVP's points (games before 1.5.0 don't have them):
+  votes?: [number, number][];    // [voter, out]: each vote for the player the vote put out (not "decide together")
+  hits?: [number, number][];     // [mafia, victim]: each Mafia who voted for the night's kill, when it landed
+  order?: number[];              // who left the game, in order (the night's dead in seat order)
+  removed?: number[];            // who the host removed
+  mayors?: number[];             // the Mayors who revealed themselves
+  aims?: [number, number][];     // [sniper, aimed at] when a Bodyguard took the bullet ([Quin Q14]: the shot is judged by its aim)
 }
 
 export interface GameState {

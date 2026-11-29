@@ -94,6 +94,13 @@ int timerLeft(GameState s, int now) {
 
 /// Applies an action. Never changes the given state.
 Applied apply(GameState prev, Action a, Ctx ctx) {
+  final r = _apply(prev, a, ctx), s = r.state;
+  // 1.5.0: who left the game, in order (for the MVP's "longest survivor")
+  if (s != null) { for (var i = 0; i < s.alive.length; i++) { if (!s.alive[i] && prev.alive[i]) s.stats.order.add(i); } }
+  return r;
+}
+
+Applied _apply(GameState prev, Action a, Ctx ctx) {
   final s = prev.copy(), ev = <GameEvent>[];
   Applied fail(String e) => Applied.fail(e);
   void phase(Phase p) { s.phase = p; ev.add(PhaseEvent(p, s.day)); }
@@ -218,6 +225,7 @@ Applied apply(GameState prev, Action a, Ctx ctx) {
     if (dead != null) s.alive[dead] = false;
     if (kdead != null) s.alive[kdead] = false;
     if (shot != null) { s.alive[shot] = false; s.shotUsed = true; s.stats.shots.add((sn!.key, shot)); }
+    if (shot != null && aim != null && shot != aim) s.stats.aims.add((sn!.key, aim)); // 1.5.0 [Quin Q14] a Bodyguard took it
     final hearts = heartbreak([?dead, ?kdead, ?shot]);
     if (s.silencer != null) { s.silenced = sil != null && s.alive[sil] ? sil : null; s.lastSilence = sil; }
     final newRoles = s.roles.contains(Role.killer) || s.roles.contains(Role.cupid);
@@ -232,6 +240,8 @@ Applied apply(GameState prev, Action a, Ctx ctx) {
     if (kept) { for (final d in doc) { if (d.$2 == victim) s.stats.saves.add(d.$1); } }
     if (kkept) { for (final d in doc) { if (d.$2 == kvictim) s.stats.saves.add(d.$1); } }
     if (dead != null) { s.stats.first ??= dead; s.stats.kills.add(dead); }
+    // 1.5.0: each Mafia who voted for the kill that landed (the MVP's points)
+    if (dead != null) { for (final e in votes) { if (e.value == target) s.stats.hits.add((e.key, dead)); } }
     if (kdead != null && kdead != dead) { s.stats.first ??= kdead; s.stats.kills.add(kdead); }
     for (final e in s.night.detective.entries) {
       final p = e.key, q = e.value;
@@ -245,7 +255,7 @@ Applied apply(GameState prev, Action a, Ctx ctx) {
     final lead = deaths.where((x) => s.roles[x] == Role.mafia && !aliveSeats(s).any((i) => s.roles[i] == Role.mafia)).firstOrNull ?? dead ?? kdead ?? shot;
     // 1.3.0, pass-and-play: a Mayor who chose to reveal himself on his turn, if he lived
     for (final m in s.night.reveal) {
-      if (s.alive[m]) { s.mayors.add(m); log(RevealLog(s.day, m)); }
+      if (s.alive[m]) { s.mayors.add(m); s.stats.mayors.add(m); log(RevealLog(s.day, m)); }
     }
     takeAim([...deaths, ...hearts], 'night');
     if (checkWin(lead != null ? Lead('killed', lead) : hearts.isNotEmpty ? Lead('killed', hearts.first) : null)) return;
@@ -255,6 +265,8 @@ Applied apply(GameState prev, Action a, Ctx ctx) {
   void verdict(int? out, String kind, List<TallyLine>? tally) {
     pauseTimer();
     if (out != null) { s.alive[out] = false; s.stats.outs.add(out); }
+    // 1.5.0: who voted for him (the MVP's points)
+    if (out != null && s.vote != null) { for (final e in s.vote!.votes.entries) { if (e.value == out) s.stats.votes.add((e.key, out)); } }
     s.verdict = Verdict(out, kind, tally);
     final hearts = out != null ? heartbreak([out]) : <int>[]; // 1.4.0: a lover voted out takes the other with him
     log(DayLog(s.day, out, kind, tally, hearts.isNotEmpty ? hearts : null));
@@ -324,7 +336,8 @@ Applied apply(GameState prev, Action a, Ctx ctx) {
       // 1.4.0 (found by the every-combination test): a Mafia with no target left (only the Serial Killer they hit last,
       // under "not twice") picks nothing, and nothing is no vote
       if (r == Role.mafia && a.choice != null) s.night.mafia[seat] = a.choice!;
-      if (r == Role.doctor) s.night.doctor[seat] = a.choice as int;
+      // [S22, found by the small-table test] a Doctor with nobody he may protect picks nothing (it crashed here, on the phone)
+      if (r == Role.doctor) s.night.doctor[seat] = a.choice as int?;
       if (r == Role.detective) s.night.detective[seat] = a.choice as int?; // 1.1.0: null when everyone is checked
       if (no.key == 'sniper') s.night.sniper[seat] = a.choice!;
       if (r == Role.bodyguard) s.night.bodyguard[seat] = a.choice as int?;
@@ -367,6 +380,7 @@ Applied apply(GameState prev, Action a, Ctx ctx) {
       if (!s.alive[seat]) return fail('dead');
       if (s.roles[seat] != Role.mayor || s.mayors.contains(seat)) return fail('choice');
       s.mayors.add(seat);
+      s.stats.mayors.add(seat); // 1.5.0: the MVP's points
       log(RevealLog(s.day, seat));
 
     case 'startDay':
@@ -431,6 +445,7 @@ Applied apply(GameState prev, Action a, Ctx ctx) {
       if (s.hunt?.seat == seat) { shoot(null); return Applied(s, ev); } // 1.3.0: removing the Hunter while he aims = he holds fire
       if (!s.alive[seat]) return fail('dead');
       s.alive[seat] = false;
+      s.stats.removed.add(seat); // 1.5.0: a removed player can't be the MVP
       s.vote?.votes.remove(seat);
       s.night.done.add(seat);
       log(RemovedLog(seat));

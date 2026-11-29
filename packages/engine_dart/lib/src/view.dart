@@ -204,39 +204,59 @@ View viewFor(GameState s, int? who, int now) {
   return v;
 }
 
-/// Player of the game, with the reason ('mafia' | 'mafia2' | 'det' | 'doc' | 'guard' | 'hunter' | 'surv' | 'jester' | 'killer' | 'lovers'); the app writes the text.
-({int seat, String why, int? n})? mvp(Winner winner, List<Role> roles, List<bool> alive, Stats stats) {
+/// 1.5.0: what the MVP's points were for, and their worth (as MVP_POINTS in packages/engine/src/view.ts).
+const mvpPoints = {'caught': 3, 'saves': 3, 'guards': 3, 'shot': 3, 'badShot': -3, 'votes': 2, 'wrongVotes': -1, 'hits': 2, 'mayor': 1, 'alive': 1};
+typedef MvpPart = ({String k, int n, int pts});
+
+/// Player of the game, with the reason ('points' | 'last' | 'jester' | 'killer' | 'lovers'); the app writes the text.
+/// 1.5.0 (his rulings T6-T7): from the winning side, the most points; ties: fewer wrong votes, then the one who stayed
+/// longest, then the lower seat. A removed player can't be it. The Lovers: the one of the two with more points.
+({int seat, String why, int? n, List<MvpPart>? parts})? mvp(Winner winner, List<Role> roles, List<bool> alive, Stats st) {
   final idx = [for (var i = 0; i < roles.length; i++) i];
   if (winner == Winner.jester) {
     final j = roles.indexOf(Role.jester);
-    return j < 0 ? null : (seat: j, why: 'jester', n: null);
+    return j < 0 ? null : (seat: j, why: 'jester', n: null, parts: null);
   }
-  // 1.4.0: the Serial Killer's win is his; the Lovers' win goes to the first of the couple; a draw has no player of the game
   if (winner == Winner.killer) {
     final k = roles.indexOf(Role.killer);
-    return k < 0 ? null : (seat: k, why: 'killer', n: null);
+    return k < 0 ? null : (seat: k, why: 'killer', n: null, parts: null);
   }
-  if (winner == Winner.lovers) return stats.lovers == null ? null : (seat: stats.lovers!.$1, why: 'lovers', n: null);
   if (winner == Winner.draw) return null;
-  (int, int)? top(List<int> a) {
-    final c = <int, int>{};
-    for (final x in a) { c[x] = (c[x] ?? 0) + 1; }
-    final keys = c.keys.toList()..sort(); // JavaScript: integer keys ascending, then a stable sort by count
-    keys.sort((x, y) => c[y]! - c[x]! != 0 ? c[y]! - c[x]! : x - y);
-    return keys.isEmpty ? null : (keys.first, c[keys.first]!);
+  bool foe(int q) => roles[q] == Role.mafia || roles[q] == Role.killer;
+  bool town(int q) => !foe(q) && roles[q] != Role.jester;
+  // [Quin Q2] a vote is judged from the voter's side: a Mafia voting a town player out voted right, his partner wrong
+  bool rightVote(int i, int q) => roles[i] == Role.mafia ? roles[q] != Role.mafia && roles[q] != Role.jester : foe(q);
+  bool wrongVote(int i, int q) => roles[i] == Role.mafia ? roles[q] == Role.mafia : town(q);
+  // [Quin Q14] a shot a Bodyguard took is judged by its aim; a cover counts only for a town player
+  int aimOf(int x, int q) => st.aims.where((a) => a.$1 == x).firstOrNull?.$2 ?? q;
+  final shots = [for (final (x, q) in st.shots) (x, aimOf(x, q)), ...st.hunts];
+  List<MvpPart> partsOf(int i) {
+    final n = {
+      'caught': st.caught.where((x) => x.$1 == i).length, 'saves': st.saves.where((x) => x == i).length,
+      'guards': st.guards.where((x) => x.$1 == i && town(x.$2)).length, 'shot': shots.where((x) => x.$1 == i && foe(x.$2)).length,
+      'badShot': shots.where((x) => x.$1 == i && town(x.$2)).length, 'votes': st.votes.where((x) => x.$1 == i && rightVote(i, x.$2)).length,
+      'wrongVotes': st.votes.where((x) => x.$1 == i && wrongVote(i, x.$2)).length, 'hits': st.hits.where((x) => x.$1 == i).length,
+      'mayor': winner == Winner.citizens ? st.mayors.where((x) => x == i).length : 0, 'alive': alive[i] ? 1 : 0,
+    };
+    return [for (final k in mvpPoints.keys) if (n[k]! != 0) (k: k, n: n[k]!, pts: n[k]! * mvpPoints[k]!)];
   }
-  if (winner == Winner.mafia) {
-    final m = idx.where((i) => roles[i] == Role.mafia).toList(), al = m.where((i) => alive[i]).toList();
-    return (seat: (al.isNotEmpty ? al : m).first, why: al.isNotEmpty ? 'mafia' : 'mafia2', n: null);
+  int points(int i) => partsOf(i).fold(0, (a, x) => a + x.pts);
+  int left(int i) => alive[i] ? 1000000000 : st.order.lastIndexOf(i);
+  int wrong(int i) => st.votes.where((x) => x.$1 == i && wrongVote(i, x.$2)).length;
+  int? best(List<int> seats) {
+    if (seats.isEmpty) return null;
+    final l = [...seats]..sort((a, b) {
+        final p = points(b) - points(a), w = wrong(a) - wrong(b), s = left(b) - left(a);
+        return p != 0 ? p : w != 0 ? w : s != 0 ? s : a - b;
+      });
+    return l.first;
   }
-  final c = top(stats.caught.map((x) => x.$1).toList());
-  if (c != null) return (seat: c.$1, why: 'det', n: c.$2);
-  final d = top(stats.saves);
-  if (d != null) return (seat: d.$1, why: 'doc', n: d.$2);
-  final b = top(stats.guards.map((x) => x.$1).toList());
-  if (b != null) return (seat: b.$1, why: 'guard', n: b.$2);
-  final h = stats.hunts.where((x) => roles[x.$2] == Role.mafia).firstOrNull; // 1.3.0: shot a Mafia
-  if (h != null) return (seat: h.$1, why: 'hunter', n: null);
-  final sv = idx.where((i) => alive[i] && roles[i] != Role.mafia && roles[i] != Role.jester).toList();
-  return sv.isNotEmpty ? (seat: sv.first, why: 'surv', n: null) : null;
+  ({int seat, String why, int? n, List<MvpPart>? parts})? out(int? i, String why) {
+    if (i == null) return null;
+    final all = partsOf(i), parts = [for (final x in all) if (x.k != 'alive' || all.length == 1) x];
+    return points(i) > 0 || why == 'lovers' ? (seat: i, why: why, n: points(i), parts: parts) : (seat: i, why: 'last', n: null, parts: null);
+  }
+  if (winner == Winner.lovers) return st.lovers == null ? null : out(best([st.lovers!.$1, st.lovers!.$2]), 'lovers');
+  final side = [for (final i in idx) if ((winner == Winner.mafia ? roles[i] == Role.mafia : town(i)) && !st.removed.contains(i)) i];
+  return out(best(side), 'points');
 }

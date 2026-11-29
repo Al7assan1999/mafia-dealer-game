@@ -100,12 +100,38 @@ class Stats {
   final List<(int, int)> hunts; // (hunter, target) (1.3.0)
   (int, int)? lovers; // 1.4.0: Cupid's couple
   final List<int> hearts; // 1.4.0: who died of a broken heart
+  // 1.5.0, for the MVP's points (games before 1.5.0 don't have them): (voter, out) for each vote for the player put out;
+  // (mafia, victim) for each Mafia who voted for the night's kill that landed; who left the game, in order; who the host
+  // removed; the Mayors who revealed themselves
+  final List<(int, int)> votes, hits;
+  final List<int> order, removed, mayors;
+  final List<(int, int)> aims; // (sniper, aimed at) when a Bodyguard took the bullet ([Quin Q14])
   Stats({this.first, List<int>? kills, List<int>? outs, List<int>? saves, List<(int, int)>? caught, List<(int, int)>? shots, List<(int, int)>? guards,
-      List<(int, int)>? hunts, this.lovers, List<int>? hearts})
+      List<(int, int)>? hunts, this.lovers, List<int>? hearts, List<(int, int)>? votes, List<(int, int)>? hits, List<int>? order, List<int>? removed,
+      List<int>? mayors, List<(int, int)>? aims})
       : kills = kills ?? [], outs = outs ?? [], saves = saves ?? [], caught = caught ?? [], shots = shots ?? [], guards = guards ?? [], hunts = hunts ?? [],
-        hearts = hearts ?? [];
+        hearts = hearts ?? [], votes = votes ?? [], hits = hits ?? [], order = order ?? [], removed = removed ?? [], mayors = mayors ?? [], aims = aims ?? [];
   Stats copy() => Stats(first: first, kills: [...kills], outs: [...outs], saves: [...saves], caught: [...caught], shots: [...shots], guards: [...guards],
-      hunts: [...hunts], lovers: lovers, hearts: [...hearts]);
+      hunts: [...hunts], lovers: lovers, hearts: [...hearts], votes: [...votes], hits: [...hits], order: [...order], removed: [...removed], mayors: [...mayors], aims: [...aims]);
+
+  /// The engine's stats as JSON (packages/engine's Stats): what the server keeps, the room and Wi-Fi views carry, and
+  /// History reads back. The lists games before 1.5.0 never had are simply missing.
+  factory Stats.fromJson(Map j) {
+    List<int> ints(String k) => ((j[k] as List?) ?? const []).cast<int>();
+    List<(int, int)> pairs(String k) => [for (final p in (j[k] as List?) ?? const []) ((p as List)[0] as int, p[1] as int)];
+    final lv = j['lovers'];
+    return Stats(first: j['first'] as int?, kills: ints('kills'), outs: ints('outs'), saves: ints('saves'), caught: pairs('caught'), shots: pairs('shots'),
+        guards: pairs('guards'), hunts: pairs('hunts'), lovers: lv is List ? (lv[0] as int, lv[1] as int) : null, hearts: ints('hearts'), votes: pairs('votes'),
+        hits: pairs('hits'), order: ints('order'), removed: ints('removed'), mayors: ints('mayors'), aims: pairs('aims'));
+  }
+  Map<String, Object?> toJson() {
+    List<List<int>> pairs(List<(int, int)> x) => [for (final (a, b) in x) [a, b]];
+    return {'first': first, 'kills': kills, 'outs': outs, 'saves': saves, 'caught': pairs(caught),
+      if (shots.isNotEmpty) 'shots': pairs(shots), if (guards.isNotEmpty) 'guards': pairs(guards), if (hunts.isNotEmpty) 'hunts': pairs(hunts),
+      if (lovers != null) 'lovers': [lovers!.$1, lovers!.$2], if (hearts.isNotEmpty) 'hearts': hearts,
+      if (votes.isNotEmpty) 'votes': pairs(votes), if (hits.isNotEmpty) 'hits': pairs(hits), if (order.isNotEmpty) 'order': order,
+      if (removed.isNotEmpty) 'removed': removed, if (mayors.isNotEmpty) 'mayors': mayors, if (aims.isNotEmpty) 'aims': pairs(aims)};
+  }
 }
 
 class Night {

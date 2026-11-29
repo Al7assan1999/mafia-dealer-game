@@ -173,6 +173,7 @@ export function apply(prev: GameState, a: Action, ctx: Ctx): Result<{ state: Gam
     if (dead != null) s.alive[dead] = false;
     if (kdead != null) s.alive[kdead] = false;
     if (shot != null) { s.alive[shot] = false; s.shotUsed = true; (s.stats.shots ??= []).push([+sn![0], shot]); }
+    if (shot != null && aim != null && shot !== aim) (s.stats.aims ??= []).push([+sn![0], aim]);  // 1.5.0 [Quin Q14] a Bodyguard took it
     const hearts = heartbreak([dead, kdead, shot].filter((x): x is number => x != null));
     if (s.silencer !== undefined) { s.silenced = sil != null && s.alive[sil] ? sil : null; s.lastSilence = sil; }
     const newRoles = s.roles.includes('killer') || s.roles.includes('cupid');
@@ -188,6 +189,8 @@ export function apply(prev: GameState, a: Action, ctx: Ctx): Result<{ state: Gam
     if (kept) doc.forEach(([p, q]) => { if (q === victim) s.stats.saves.push(+p); });
     if (kkept) doc.forEach(([p, q]) => { if (q === kvictim) s.stats.saves.push(+p); });
     if (dead != null) { if (s.stats.first == null) s.stats.first = dead; s.stats.kills.push(dead); }
+    // 1.5.0: each Mafia who voted for the kill that landed (the MVP's points)
+    if (dead != null) for (const [m, v] of votes) if (v === target) (s.stats.hits ??= []).push([+m, dead]);
     if (kdead != null && kdead !== dead) { if (s.stats.first == null) s.stats.first = kdead; s.stats.kills.push(kdead); }
     for (const [p, q] of Object.entries(s.night.detective)) {
       if (q != null && s.roles[q] === 'mafia' && q !== s.sheikh && !s.stats.caught.some(([x, y]) => x === +p && y === q)) s.stats.caught.push([+p, q]);
@@ -200,7 +203,7 @@ export function apply(prev: GameState, a: Action, ctx: Ctx): Result<{ state: Gam
     // the death that decides the game leads its announcement: a Mafia shot by the Sniper when the town wins
     const lead = deaths.find(x => s.roles[x] === 'mafia' && !aliveSeats(s).some(i => s.roles[i] === 'mafia')) ?? dead ?? kdead ?? shot;
     // 1.3.0, pass-and-play: a Mayor who chose to reveal himself on his turn, if he lived
-    for (const m of Object.keys(s.night.reveal ?? {}).map(Number)) if (s.alive[m]) { (s.mayors ??= []).push(m); log({ t: 'reveal', day: s.day, seat: m }); }
+    for (const m of Object.keys(s.night.reveal ?? {}).map(Number)) if (s.alive[m]) { (s.mayors ??= []).push(m); (s.stats.mayors ??= []).push(m); log({ t: 'reveal', day: s.day, seat: m }); }
     takeAim([...deaths, ...hearts], 'night');
     if (checkWin(lead != null ? { k: 'killed', seat: lead } : hearts.length ? { k: 'killed', seat: hearts[0] } : null)) return;
     phase('morning');
@@ -209,6 +212,8 @@ export function apply(prev: GameState, a: Action, ctx: Ctx): Result<{ state: Gam
   const verdict = (out: number | null, kind: 'out' | 'skipped' | 'tie', tally: TallyLine[] | null) => {
     pauseTimer();
     if (out != null) { s.alive[out] = false; s.stats.outs.push(out); }
+    // 1.5.0: who voted for him (the MVP's points)
+    if (out != null && s.vote) for (const [v, c] of Object.entries(s.vote.votes)) if (c === out) (s.stats.votes ??= []).push([+v, out]);
     s.verdict = { out, kind, tally };
     const hearts = out != null ? heartbreak([out]) : [];  // 1.4.0: a lover voted out takes the other with him
     log({ t: 'day', day: s.day, out, kind, tally, ...(hearts.length ? { hearts } : {}) });
@@ -301,6 +306,7 @@ export function apply(prev: GameState, a: Action, ctx: Ctx): Result<{ state: Gam
       if (!s.alive[a.seat]) return fail('dead');
       if (s.roles[a.seat] !== 'mayor' || s.mayors?.includes(a.seat)) return fail('choice');
       (s.mayors ??= []).push(a.seat);
+      (s.stats.mayors ??= []).push(a.seat);  // 1.5.0: the MVP's points
       log({ t: 'reveal', day: s.day, seat: a.seat });
       break;
 
@@ -356,6 +362,7 @@ export function apply(prev: GameState, a: Action, ctx: Ctx): Result<{ state: Gam
       if (s.hunt?.seat === a.seat) { shoot(null); break; }  // 1.3.0: removing the Hunter while he aims = he holds fire (E-X5)
       if (!s.alive[a.seat]) return fail('dead');
       s.alive[a.seat] = false;
+      (s.stats.removed ??= []).push(a.seat);  // 1.5.0: a removed player can't be the MVP
       if (s.vote) delete s.vote.votes[a.seat];
       s.night.done[a.seat] = true;
       log({ t: 'removed', seat: a.seat });
@@ -365,6 +372,9 @@ export function apply(prev: GameState, a: Action, ctx: Ctx): Result<{ state: Gam
 
     default: return fail('unknown');
   }
+  // 1.5.0: who left the game, in order (for the MVP's "longest survivor")
+  const gone = s.alive.map((x, i) => (!x && prev.alive[i] ? i : -1)).filter(i => i >= 0);
+  if (gone.length) (s.stats.order ??= []).push(...gone);
   return { ok: true, state: s, events: ev };
 }
 

@@ -1,0 +1,23 @@
+name: Nightly engine games
+
+# [S22, Quin Q8/Q16] the TypeScript engine's random setups (C5) for 25 minutes a night; CI plays
+# them for 90 s on every push. A failure is shrunk to the smallest setup that still fails (in the log).
+on:
+  schedule:
+    - cron: '30 1 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  engine:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm test --workspace packages/engine
+        env: { BUDGET: '1500000' }
