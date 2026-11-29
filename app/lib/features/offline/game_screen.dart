@@ -447,7 +447,7 @@ class _GameScreenState extends State<GameScreen> {
     ], children: [
       // [S15-4] the old app's recap card
       RecapCard(winner: s.winner!, days: s.day, sheikh: s.sheikh, framer: s.framer, silencer: s.silencer, took: {for (final x in s.stats.guards) x.$1}, players: [for (var i = 0; i < g.n; i++) (name: _name(i), role: s.roles[i], alive: s.alive[i])],
-          best: best == null ? null : (name: _name(best.seat), role: s.roles[best.seat], why: mvpWhy(l, best.why, best.n)),
+          best: best == null ? null : (name: _name(best.seat), role: s.roles[best.seat], why: mvpWhy(l, best)),
           lines: [for (final e in s.log) if (_line(l, e) case final t?) (night: e is NightLog, text: t)]),
       const SizedBox(height: 12),
       Text(l.nothingSaved, textAlign: TextAlign.center, style: TextStyle(color: C.dim, fontSize: 12)),

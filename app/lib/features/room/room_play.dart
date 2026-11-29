@@ -20,7 +20,7 @@ extension _PlayViews on _RoomScreenState {
       if (hunt != null) Btn(l.huntOn, key: const Key('continue'), ghost: true, onTap: _h(() async {
         if (!here.contains(hunt['seat']) || await ask(context, l.huntSkipQ, l.huntSkipD(_name(hunt['seat'] as int)), l.huntOn)) c.send({'t': 'continue'});
       })),
-      if ((ph == 'night' || ph == 'vote') && offline && p != null && (p['done'] as int) < (p['total'] as int)) ...[
+      if ((ph == 'night' || ph == 'vote') && (offline || _waited >= 30) && p != null && (p['done'] as int) < (p['total'] as int)) ...[
         // [Quin Q6] who, by the button (the count's line isn't on his own pick screens)
         if ((view['ph'] == 'night' || view['ph'] == 'vote') && _away().isNotEmpty) Text(l.awayNow(_away().join(', ')), key: const Key('awayHost'), textAlign: TextAlign.center, style: TextStyle(color: C.dim, fontSize: 13)),
         Btn(l.continueAnyway, key: const Key('continue'), ghost: true, onTap: _h(() => c.send({'t': 'continue'}))),

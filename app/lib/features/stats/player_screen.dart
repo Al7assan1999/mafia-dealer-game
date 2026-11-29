@@ -186,9 +186,14 @@ class _PlayerState extends State<PlayerScreen> {
         ])),
       ])),
       tile(l.winRate, pct(x['wins'] as int, x['games'] as int), l.winsShort(x['wins'] as int, x['games'] as int), color: C.gold),
+      // [S22, P1] your own page, before you're ranked: how many games to go
+      if (widget.playerKey == 'u:${widget.account.me?['id']}' && (x['games'] as int) < ((x['minGames'] as int?) ?? 5))
+        Padding(padding: const EdgeInsets.only(top: 6), child: Text(l.moreToRank(((x['minGames'] as int?) ?? 5) - (x['games'] as int)), key: const Key('moreToRank'),
+            style: TextStyle(color: C.gold))),
       const SizedBox(height: 8),
       pairs([
-        tile(l.bestRole, roleName(l, best), l.winsShort(br[1], br[0]), color: roleColor(best)),
+        // [S22] the best role counts with 5 games in it
+        tile(l.bestRole, roleName(l, best), x['bestOk'] == false ? l.bestNeeds(5) : l.winsShort(br[1], br[0]), color: roleColor(best)),
         tile(l.asMafiaT, pct(mafia[1], mafia[0]), l.winsShort(mafia[1], mafia[0])),
         tile(l.asTownT, pct(side[1], side[0]), l.winsShort(side[1], side[0])),
         tile(l.nemesis, nem?['name'] as String? ?? '–', nem == null ? l.nemesisNone : l.nTimes(nem['n'] as int)),

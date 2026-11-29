@@ -114,7 +114,7 @@ void main() {
     expect(e.s.winner, Winner.citizens);
     await t.pump();
     expect(find.textContaining('the Bodyguard guarded P6'), findsOneWidget);
-    expect(find.text('Took the hit (1x)'), findsOneWidget);
+    expect(find.text('covered 1 player (+3)'), findsOneWidget);  // [S22] by points: his cover beats everyone else's +1 for being alive
     expect(find.byKey(const Key('took_4')), findsOneWidget, reason: '[Quin Q5] the recap marks the Bodyguard who took the hit');
   });
 

@@ -22,10 +22,7 @@ Map<String, Object?> viewJson(View v) {
     'voteId': v.voteId, 'result': result(), 'winner': v.winner?.name, 'roles': v.roles?.map((r) => r.name).toList(),
     'recap': rc == null ? null : {
       'winner': rc.winner.name, 'names': rc.names, 'roles': rc.roles.map((r) => r.name).toList(), 'alive': rc.alive, 'day': rc.day,
-      'stats': {'first': rc.stats.first, 'kills': rc.stats.kills, 'outs': rc.stats.outs, 'saves': rc.stats.saves, 'caught': [for (final c in rc.stats.caught) [c.$1, c.$2]],
-        'shots': [for (final c in rc.stats.shots) [c.$1, c.$2]], 'guards': [for (final c in rc.stats.guards) [c.$1, c.$2]],
-        if (rc.stats.hunts.isNotEmpty) 'hunts': [for (final c in rc.stats.hunts) [c.$1, c.$2]],
-        if (rc.stats.lovers != null) 'lovers': [rc.stats.lovers!.$1, rc.stats.lovers!.$2], if (rc.stats.hearts.isNotEmpty) 'hearts': rc.stats.hearts},
+      'stats': rc.stats.toJson(), // [S22] with the MVP's points (votes, kills, who left when)
       if (rc.sheikh != null) 'mode': rc.mode,
       if (rc.sheikh != null) 'sheikh': rc.sheikh,
       if (rc.framer != null) 'framer': rc.framer,

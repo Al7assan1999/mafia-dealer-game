@@ -98,14 +98,15 @@ class _StatsState extends State<StatsScreen> {
         Expanded(child: Text(l.boardT.toUpperCase(), style: capStyle)),
         if (me != null && me['rank'] != null) Text(l.youRank(me['rank'] as int), key: const Key('myRank'), style: TextStyle(color: C.gold)),
       ]),
-      Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Text(note, key: const Key('boardNote'), style: TextStyle(color: C.dim, fontSize: 12, height: 1.4))),
+      Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Text('$note ${l.boardFair}', key: const Key('boardNote'), style: TextStyle(color: C.dim, fontSize: 12, height: 1.4))),
       for (final p in board) _row(l, p, min),
       if (me != null && !board.any((p) => p['me'] == true)) ...[Divider(color: C.line), _row(l, me, min)],
     ]));
   }
 
   Widget _row(L l, Map p, int min) {
-    final q = p['q'] == true, mine = p['me'] == true, rank = p['rank'] as int?;
+    // [S22] the board's number is the adjusted rate (r); the wins and games stay next to it; 5-9 games: "Provisional"
+    final q = p['q'] == true, mine = p['me'] == true, rank = p['rank'] as int?, prov = p['prov'] == true, g = p['g'] as int;
     return InkWell(
       key: Key('row_${p['key']}'), onTap: () => _open(p),
       child: Container(
@@ -114,11 +115,15 @@ class _StatsState extends State<StatsScreen> {
         child: Opacity(opacity: q ? 1 : .55, child: Row(children: [
           SizedBox(width: 30, child: Text(q ? '$rank' : '–', style: head.copyWith(fontSize: 17, color: rank == 1 ? C.gold : C.mute))),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(p['name'] as String, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700)),
+            Row(children: [
+              Flexible(child: Text(p['name'] as String, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700))),
+              if (prov) Padding(padding: const EdgeInsetsDirectional.only(start: 6), child: Text(l.provTag, key: Key('prov_${p['key']}'), style: TextStyle(color: C.gold, fontSize: 11))),
+            ]),
             Text(l.sideLine(p['mw'] as int, p['mg'] as int, p['tw'] as int, p['tg'] as int), style: TextStyle(color: C.dim, fontSize: 12)),
           ])),
           Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-            Text(q ? pct(p['w'] as int, p['g'] as int) : l.needN(min), style: TextStyle(color: q ? C.text : C.dim, fontWeight: FontWeight.w700, fontSize: q ? 16 : 12)),
+            Text(q ? '${((p['r'] as num) * 100).round()}%' : mine ? l.moreToRank(min - g) : l.needN(min), key: Key('rate_${p['key']}'),
+                style: TextStyle(color: q ? C.text : C.dim, fontWeight: FontWeight.w700, fontSize: q ? 16 : 12)),
             Text(l.winsShort(p['w'] as int, p['g'] as int), style: TextStyle(color: C.dim, fontSize: 12)),
           ]),
         ])),

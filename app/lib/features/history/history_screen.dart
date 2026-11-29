@@ -102,9 +102,7 @@ class _HistoryState extends State<HistoryScreen> {
     if (r.error != null) return null;
     final s = r.state!, my = g['mySeat'] as int? ?? -1;
     return {
-      'winner': s.winner?.name, 'days': s.day, 'valid': true, 'host': false, 'log': s.log.map((e) => e.toJson()).toList(), 'stats': {'first': s.stats.first, 'kills': s.stats.kills, 'outs': s.stats.outs, 'saves': s.stats.saves, 'caught': [for (final (d, m) in s.stats.caught) [d, m]],
-        'guards': [for (final (b, q) in s.stats.guards) [b, q]], 'hunts': [for (final (h, q) in s.stats.hunts) [h, q]],
-        if (s.stats.lovers != null) 'lovers': [s.stats.lovers!.$1, s.stats.lovers!.$2]}, 'sheikh': s.sheikh, 'framer': s.framer,
+      'winner': s.winner?.name, 'days': s.day, 'valid': true, 'host': false, 'log': s.log.map((e) => e.toJson()).toList(), 'stats': s.stats.toJson(), 'sheikh': s.sheikh, 'framer': s.framer,
       'players': [for (var i = 0; i < s.names.length; i++) {'seat': i, 'name': s.names[i], 'role': s.roles[i].name, 'alive': s.alive[i]}],
       'mine': my >= 0 && my < s.roles.length ? s.roles[my].name : null,
     };
@@ -147,8 +145,12 @@ class _HistoryState extends State<HistoryScreen> {
                   key: Key('game_${g['id']}'),
                   leading: Icon(winIcon(winnerIn(g)), color: winColor(winnerIn(g))),
                   title: Text(winText(l, winnerIn(g))),
-                  subtitle: Text('${l.youPlayed(roleName(l, roleIn(g)))} · ${l.rcSub(g['players'] as int, g['days'] as int)}'
-                      '${g['valid'] == true ? '' : ' · ${l.invalid}'}${g['old'] is Map ? ' · ${l.tabOld}${switch ((g['old'] as Map)['status']) { 'waiting' => ' · ${l.oldWaiting}', 'test' => ' · ${l.oldTestGame}', _ => '' }}' : ''}', style: TextStyle(color: C.mute)),
+                  subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text('${l.youPlayed(roleName(l, roleIn(g)))} · ${l.rcSub(g['players'] as int, g['days'] as int)}'
+                        '${g['valid'] == true ? '' : ' · ${l.invalid}'}${g['old'] is Map ? ' · ${l.tabOld}${switch ((g['old'] as Map)['status']) { 'waiting' => ' · ${l.oldWaiting}', 'test' => ' · ${l.oldTestGame}', _ => '' }}' : ''}', style: TextStyle(color: C.mute)),
+                    // [S22, P3] who was the player of the game, and why
+                    if (g['mvp'] is Map) Text(mvpLine(l, g['mvp'] as Map), key: Key('mvp_${g['id']}'), maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: C.dim, fontSize: 12)),
+                  ]),
                   onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => g['old'] is Map ? OldDetail(g: Map<String, Object?>.from(g['old'] as Map))
                       : GameDetail(account: widget.account, id: g['id'] as String, prefs: widget.prefs))),
                 )),

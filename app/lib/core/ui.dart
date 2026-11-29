@@ -433,8 +433,22 @@ Color winColor(Object? w) => switch (w is Winner ? w.name : w) {
 Object? winnerIn(Map g) => g['winner2'] ?? g['winner'];
 
 /// Why the player of the game (engine mvp()) earned it.
-String mvpWhy(L l, String why, int? n) => switch (why) {
-      'mafia' => l.mvpMafia, 'mafia2' => l.mvpMafia2, 'det' => l.mvpDet(n ?? 1), 'doc' => l.mvpDoc(n ?? 1), 'guard' => l.mvpGuard(n ?? 1), 'hunter' => l.mvpHunter, 'jester' => l.mvpJester, 'killer' => l.mvpKiller, 'lovers' => l.mvpLovers, _ => l.mvpSurv };
+/// [S22, P3] the server's MVP for a game in History ({seat, name, why, n, parts}): "Player of the game: Sara · caught 2 Mafia (+6)"
+String mvpLine(L l, Map m) => '${l.mvpT}: ${m['name']} · ${mvpWhy(l, (seat: m['seat'] as int, why: m['why'] as String, n: m['n'] as int?,
+    parts: [for (final p in (m['parts'] as List? ?? const [])) (k: (p as Map)['k'] as String, n: p['n'] as int, pts: p['pts'] as int)]))}';
+
+/// [S22] the MVP's reason: what the points were for, with the points ("caught 2 Mafia (+6), 1 right vote (+2)")
+String mvpWhy(L l, ({int seat, String why, int? n, List<MvpPart>? parts}) b) {
+  String part(MvpPart p) {
+    final t = switch (p.k) {
+      'caught' => l.mpCaught(p.n), 'saves' => l.mpSaves(p.n), 'guards' => l.mpGuards(p.n), 'shot' => l.mpShot(p.n), 'badShot' => l.mpBadShot(p.n),
+      'votes' => l.mpVotes(p.n), 'wrongVotes' => l.mpWrongVotes(p.n), 'hits' => l.mpHits(p.n), 'mayor' => l.mpMayor, _ => l.mpAlive };
+    return '$t (${p.pts > 0 ? '+' : ''}${p.pts})';
+  }
+  final parts = (b.parts ?? const <MvpPart>[]).map(part).join(l.localeName == 'ar' ? '، ' : ', ');
+  return switch (b.why) {
+    'jester' => l.mvpJester, 'killer' => l.mvpKiller, 'lovers' => parts.isEmpty ? l.mvpLovers : '${l.mvpLovers} · $parts', 'last' => l.mvpLast, _ => parts };
+}
 
 String modeName(L l, Mode m) => switch (m) {
       'sniper' => l.modeSniper, 'jester' => l.modeJester, 'bodyguard' => l.modeBodyguard, 'all' => l.modeAll,

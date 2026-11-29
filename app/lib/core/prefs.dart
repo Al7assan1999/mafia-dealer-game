@@ -119,6 +119,9 @@ class Prefs extends ChangeNotifier {
   /// [S14-3] Home's "Game History" count and best player line, kept from the last time they were read (signed in).
   int? get homeGames => _sp.getInt('homeGames');
   set homeGames(int? v) { v == null ? _sp.remove('homeGames') : _sp.setInt('homeGames', v); notifyListeners(); }
+  /// [S22, P2] the board rank this account last saw on this phone (the end screen says "up 2"); [Quin Q17] per account
+  int? lastRank(String uid) => _sp.getInt('lastRank:$uid');
+  void setLastRank(String uid, int v) => _sp.setInt('lastRank:$uid', v);
   String get homeBest => _sp.getString('homeBest') ?? '';
   set homeBest(String v) { _sp.setString('homeBest', v); notifyListeners(); }
   List<String> get pendingNotes => _sp.getStringList('pendingNotes') ?? const [];

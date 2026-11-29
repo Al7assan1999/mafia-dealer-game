@@ -21,6 +21,7 @@ import 'package:mafia_dealer/features/offline/recap_card.dart';
 import 'package:mafia_dealer/features/offline/role_card.dart';
 import 'package:mafia_dealer/features/offline/setup_screen.dart';
 import 'package:mafia_dealer/features/room/buzz.dart';
+import 'package:mafia_dealer/features/room/rank_change.dart';
 import 'package:mafia_dealer/features/safety/safety.dart';
 import 'package:mafia_dealer/features/wifi/lan.dart';
 import 'package:mafia_dealer/state/account.dart';
@@ -37,7 +38,7 @@ part 'room_end.dart';
 String roomErr(L l, String? code) => switch (code) {
       'no_room' => l.eNoRoom, 'started' => l.eStarted, 'room_full' => l.eRoomFull, 'kicked' => l.eKicked,
       'forbidden' => l.eForbidden, 'not_open' => l.eNotOpen, 'offline' => l.eOffline, 'lobby_only' => l.eLobbyOnly,
-      'old_app' => l.eOldApp, _ => l.eOther,
+      'old_app' => l.eOldApp, 'nothing' => l.eNobodyAway, _ => l.eOther,  // [S22] "Continue anyway" while everyone is still here
     };
 
 
@@ -90,7 +91,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     if (widget.existing == null) c.start();
     if (!widget.lan) openRoomConn = c;
     if (widget.lanHost) localAddresses().then((a) { if (mounted && a.isNotEmpty) setState(() => _myAddress = a.first); });
-    _tick = Timer.periodic(const Duration(seconds: 1), (_) { _checkTimeUp(); if (mounted) setState(() {}); });
+    _tick = Timer.periodic(const Duration(seconds: 1), (_) { _waited++; _checkTimeUp(); if (mounted) setState(() {}); });
     WakelockPlus.enable().catchError((_) {});
   }
 
@@ -126,7 +127,13 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
   String _name(int seat) => seat >= 0 && seat < names.length ? names[seat] : '?';
 
   bool _defaults = false;
+  // [S22, E-D1] when this night or vote began: after 30 s the host may go on even if everyone still looks connected
+  // (the room no longer wakes to find a phone that went silent; the server checks each phone's last ping then)
+  String? _waitAt;
+  int _waited = 0; // seconds (the 1 s tick)
   void _changed() {
+    final w = '${v?['deal']}/${v?['phase']}/${v?['day']}/${v?['voteId']}';
+    if (_waitAt != w) { _waitAt = w; _waited = 0; }
     if (_pickAt != _stepOf(v)) { _pickAt = _stepOf(v); _pick = null; _frame = null; _silence = null; _pair = null; } // [Quin Q5] last night's picks never carry over
     final rr = _roleRoute;
     if (rr != null && (c.bye != null || _roleAt != _stepOf(v))) { _roleRoute = null; if (rr.isActive) Navigator.of(context).removeRoute(rr); }

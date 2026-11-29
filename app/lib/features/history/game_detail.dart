@@ -20,14 +20,13 @@ class GameDetail extends StatefulWidget {
 
 class _GameDetailState extends State<GameDetail> {
   /// The player of the game, from the saved stats (as on the end screen).
-  static ({int seat, String why, int? n})? _mvp(Map<String, Object?> game) {
+  static ({int seat, String why, int? n, List<MvpPart>? parts})? _mvp(Map<String, Object?> game) {
     final st = game['stats'] as Map?, ps = (game['players'] as List).cast<Map>();
     if (st == null || game['winner'] == null) return null;
-    final stats = Stats(first: st['first'] as int?, kills: ((st['kills'] as List?) ?? []).cast<int>(), outs: ((st['outs'] as List?) ?? []).cast<int>(),
-        saves: ((st['saves'] as List?) ?? []).cast<int>(), caught: [for (final p in ((st['caught'] as List?) ?? [])) ((p as List)[0] as int, p[1] as int)],
-        guards: [for (final p in ((st['guards'] as List?) ?? [])) ((p as List)[0] as int, p[1] as int)],
-        hunts: [for (final p in ((st['hunts'] as List?) ?? [])) ((p as List)[0] as int, p[1] as int)],
-        lovers: st['lovers'] is List ? ((st['lovers'] as List)[0] as int, (st['lovers'] as List)[1] as int) : null);
+    var stats = Stats.fromJson(st); // [S22] the MVP by points, recomputed for old games too (T8)
+    // [Quin Q3] a game from before 1.5.0 kept no votes, kills or order: its record replays them
+    final rec = game['record'];
+    if (st['order'] == null && rec is Map) { final r = replay(rec); if (r.error == null) stats = r.state!.stats; }
     return mvp(Winner.values.asNameMap()[winnerIn(game)] ?? Winner.citizens, [for (final p in ps) roleIn(p)], [for (final p in ps) p['alive'] == true], stats);
   }
 
@@ -89,7 +88,7 @@ class _GameDetailState extends State<GameDetail> {
             Icon(roleIcon(roleIn(ps[best.seat])), color: roleColor(roleIn(ps[best.seat]))), const SizedBox(width: 10),
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(ps[best.seat]['name'] as String, key: const Key('detailMvp'), style: head.copyWith(fontSize: 20)),
-              Text(mvpWhy(l, best.why, best.n), style: TextStyle(color: C.mute)),
+              Text(mvpWhy(l, best), style: TextStyle(color: C.mute)),
             ])),
           ])),
         Sec(title: l.roles, child: Column(children: [
