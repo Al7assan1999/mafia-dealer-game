@@ -2,7 +2,7 @@
 // the old app's games; migration 0013 gives Best Doctor back after the tie.
 import { env } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
-import { board, refreshTitles, type SGame } from '../src/stats.ts';
+import { board, countGame, refreshTitles, type SGame } from '../src/stats.ts';
 import { setup } from './helpers.ts';
 import { DB } from './live.ts';
 
@@ -20,14 +20,15 @@ describe('a tie keeps the title with its holder', () => {
     sg([['A', 'citizen'], ['B', 'citizen'], ['M', 'mafia'], ['C', 'citizen']], 'citizens'),
   ];
   it('the holder keeps it on a tie, whoever comes first in the games', () => {
-    expect(board(g, 3).titles.doc?.key).toBe('A');                        // no holder: the first in the list
-    expect(board(g, 3, undefined, { doc: 'B', first: 'B', best: 'B' }).titles).toMatchObject({ doc: { key: 'B' }, first: { key: 'B' }, best: { key: 'B' } });
+    expect(board(g).titles.doc?.key).toBe('A');                           // no holder: the first in the list
+    // [S22] Best player needs 5 games: the same three games twice
+    expect(board([...g, ...g], undefined, { doc: 'B', first: 'B', best: 'B' }).titles).toMatchObject({ doc: { key: 'B' }, first: { key: 'B' }, best: { key: 'B' } });
   });
   it('passing the holder takes it; a holder who is off the board (or not in the running) does not keep it', () => {
     const more = [...g, sg([['A', 'doctor'], ['B', 'citizen'], ['M', 'mafia'], ['C', 'citizen']], 'citizens', { saves: [0] })];
-    expect(board(more, 3, undefined, { doc: 'B' }).titles.doc?.key).toBe('A');
-    expect(board(g, 3, p => p.key !== 'B', { doc: 'B' }).titles.doc?.key).toBe('A');
-    expect(board(g, 3, undefined, { doc: 'M' }).titles.doc?.key).toBe('A'); // M saved nobody
+    expect(board(more, undefined, { doc: 'B' }).titles.doc?.key).toBe('A');
+    expect(board(g, p => p.key !== 'B', { doc: 'B' }).titles.doc?.key).toBe('A');
+    expect(board(g, undefined, { doc: 'M' }).titles.doc?.key).toBe('A'); // M saved nobody
   });
   it('[Quin Q11] Best Mafia and Best Detective ties too; a Best player holder under the minimum does not keep it', () => {
     const m = [
@@ -35,10 +36,12 @@ describe('a tie keeps the title with its holder', () => {
       sg([['A', 'mafia'], ['B', 'citizen'], ['C', 'citizen'], ['D', 'detective']], 'citizens', { caught: [3] }),
       sg([['A', 'citizen'], ['B', 'mafia'], ['C', 'citizen'], ['D', 'citizen']], 'mafia'),
       sg([['A', 'citizen'], ['B', 'mafia'], ['C', 'citizen'], ['D', 'citizen']], 'citizens'),
-    ];  // A and B: 1 of 2 as Mafia; C and D: one catch each
-    expect(board(m, 3).titles).toMatchObject({ mafia: { key: 'A' }, det: { key: 'C' } });
-    expect(board(m, 3, undefined, { mafia: 'B', det: 'D' }).titles).toMatchObject({ mafia: { key: 'B' }, det: { key: 'D' } });
-    expect(board(m, 5, undefined, { best: 'B' }).titles.best).toBeNull();  // nobody has 5 games
+    ];  // A and B: 1 of 2 as Mafia; C and D: one catch each. [S22] Best Mafia needs 5 Mafia games: the four games three times
+    const m3 = [...m, ...m, ...m];
+    expect(board(m3).titles).toMatchObject({ mafia: { key: 'A' }, det: { key: 'C' } });
+    expect(board(m3, undefined, { mafia: 'B', det: 'D' }).titles).toMatchObject({ mafia: { key: 'B' }, det: { key: 'D' } });
+    expect(board(m, undefined, { best: 'B' }).titles.best).toBeNull();  // nobody has 5 games
+    expect(board(m).titles.mafia).toBeNull();  // nobody has 5 Mafia games
   });
 });
 
@@ -53,6 +56,7 @@ describe('the server keeps the holder', () => {
         ...[a, b, c, d].map((u, i) => db.prepare('INSERT INTO game_players (game_id, seat, user_id, name, role, alive) VALUES (?, ?, ?, ?, ?, 1)')
           .bind(id, i, u.id, u.id, i === doc ? 'doctor' : i === 2 ? 'mafia' : 'citizen')),
       ]);
+      await countGame(env as any, id, Date.now());  // [S22] counted, as the room code counts its games
     };
     const deps = { push: async (_e: unknown, m: any[]) => { t.pushes.push(...m); return []; }, now: () => t.clock.t };
     await game(1); await game(1); await game(1);

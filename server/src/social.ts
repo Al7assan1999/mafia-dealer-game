@@ -1,5 +1,6 @@
 // Online rooms (create / look up), room invites and join requests, the bell, and the history of online games.
 import { Hono } from 'hono';
+import { mvp, type Role, type Winner } from '@mafia/engine';
 import { Handled, Invite, JoinRequest, MarkGame, MarkRead, type Notification } from '@mafia/protocol';
 import { notify } from './hub.ts';
 import { isAdmin } from './safety.ts';
@@ -139,14 +140,19 @@ export const games = new Hono<AppEnv>();
 /** My finished online games, newest first. */
 games.get('/', async c => {
   const { results } = await c.env.DB.prepare(
-    `SELECT g.id, g.winner, g.days, g.valid, g.played_at, p.seat, p.role, p.alive,
-            (SELECT COUNT(*) FROM game_players q WHERE q.game_id = g.id) AS players,
-            (SELECT group_concat(q.name, char(31)) FROM game_players q WHERE q.game_id = g.id) AS names
+    `SELECT g.id, g.winner, g.days, g.valid, g.played_at, g.stats, p.seat, p.role, p.alive,
+            (SELECT json_group_array(json_array(q.seat, q.name, q.role, q.alive)) FROM game_players q WHERE q.game_id = g.id) AS seats
      FROM game_players p JOIN games g ON g.id = p.game_id WHERE p.user_id = ? AND g.source = 'online' ORDER BY g.played_at DESC LIMIT 100`)
-    .bind(c.var.user.id).all<{ id: string; winner: string; days: number; valid: number; played_at: number; seat: number; role: string; alive: number; players: number; names: string | null }>();
-  // [S15-5] names: the old app's "Search by player name" in the history
-  return c.json({ games: results.map(r => ({ id: r.id, winner: winnerFor13(r.winner), winner2: r.winner, days: r.days, valid: !!r.valid, playedAt: r.played_at, seat: r.seat, role: roleFor12(r.role), role2: r.role, alive: !!r.alive, players: r.players,
-    names: (r.names ?? '').split(String.fromCharCode(31)).filter(Boolean) })) });
+    .bind(c.var.user.id).all<{ id: string; winner: Winner; days: number; valid: number; played_at: number; stats: string; seat: number; role: string; alive: number; seats: string }>();
+  // [S15-5] names: the old app's "Search by player name" in the history. [S22, P3] each game's MVP and its reason
+  return c.json({ games: results.map(r => {
+    const seats = (JSON.parse(r.seats) as [number, string, Role, number][]).sort((x, y) => x[0] - y[0]);
+    let best: ReturnType<typeof mvp> = null;  // one odd row never breaks the list: it just has no MVP
+    // [Quin Q3] only games that kept the MVP's facts (1.5.0 on); an older game's page replays its record instead
+    if ('order' in JSON.parse(r.stats)) try { best = mvp({ winner: r.winner, roles: seats.map(x => x[2]), alive: seats.map(x => !!x[3]), stats: { first: null, kills: [], outs: [], saves: [], caught: [], ...JSON.parse(r.stats) } }); } catch { /* none */ }
+    return { id: r.id, winner: winnerFor13(r.winner), winner2: r.winner, days: r.days, valid: !!r.valid, playedAt: r.played_at, seat: r.seat, role: roleFor12(r.role), role2: r.role, alive: !!r.alive,
+      players: seats.length, names: seats.map(x => x[1]), ...(best ? { mvp: { ...best, name: seats[best.seat]?.[1] ?? '' } } : {}) };
+  }) });
 });
 games.get('/:id', async c => {
   const db = c.env.DB, id = c.req.param('id');
@@ -161,6 +167,8 @@ games.get('/:id', async c => {
     sheikh: (g.record ? JSON.parse(g.record).sheikh : null) ?? null,  // 1.0.0: the Godfather's seat
     framer: (g.record ? JSON.parse(g.record).framer : null) ?? null,  // 1.3.0: the Framer's seat
     silencer: (g.record ? JSON.parse(g.record).silencer : null) ?? null,  // 1.4.0 [Quin Q9]: the Silencer's seat
+    // [S22, Quin Q3] a game from before 1.5.0 kept no votes: the phone replays its record for the MVP's points (T8)
+    ...(g.record && !('order' in JSON.parse(g.stats)) ? { record: JSON.parse(g.record) } : {}),
     players: results.map(p => ({ seat: p.seat, userId: p.user_id, name: p.name, role: roleFor12(p.role), role2: p.role, alive: !!p.alive })),
   });
 });
@@ -169,6 +177,6 @@ games.patch('/:id', async c => {
   const { valid } = await body(c, MarkGame);
   const r = await c.env.DB.prepare('UPDATE games SET valid = ? WHERE id = ? AND host_id = ?').bind(valid ? 1 : 0, c.req.param('id'), c.var.user.id).run();
   if (!r.meta.changes) throw new ApiErr(404, 'not_found');
-  await refreshTitles(c.env, c.var.deps);
+  await refreshTitles(c.env, c.var.deps, false, { game: c.req.param('id') });  // [S22] in or out of the totals
   return c.json({ ok: true });
 });

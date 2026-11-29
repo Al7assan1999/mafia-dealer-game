@@ -12,7 +12,7 @@ import { adminRoutes, blockRoutes, reportRoutes } from './safety.ts';
 import { feedbackRoutes } from './feedback.ts';  // also adds the admin's /v1/admin/feedback
 import { fcmSender, pushRoutes } from './push.ts';
 import { expire, wifiRoutes } from './wifi.ts';
-import { statsRoutes } from './stats.ts';
+import { refreshTitles, statsRoutes } from './stats.ts';
 import { legacyRoutes, relayReader } from './legacy.ts';
 
 export { Room } from './room.ts';
@@ -85,6 +85,11 @@ const deps: Deps = { now: () => Date.now(), sendCode: resendCode, verifyGoogle: 
 const app = createApp(deps);
 export default {
   fetch: (req, env, ctx) => app.fetch(req, env, ctx),
-  // hourly: Wi-Fi requests whose confirmation window ran out become 'expired', and their hosts are told
-  scheduled: async (_e, env) => { await expire(env, deps, Date.now()); },
+  // hourly: Wi-Fi requests whose confirmation window ran out become 'expired', and their hosts are told. [S22] At 03:00
+  // UTC the totals are counted again from every game (the safety net for anything that slipped; old day rows go)
+  scheduled: async (_e, env) => {
+    const now = Date.now();
+    await expire(env, deps, now);
+    if (new Date(now).getUTCHours() === 3) await refreshTitles(env, deps, true, 'rebuild');
+  },
 } satisfies ExportedHandler<Env>;

@@ -142,7 +142,7 @@ async function decide(env: Env, deps: Deps, r: ReqRow, to: 'approved' | 'decline
     const hs = await db.prepare('SELECT seat FROM wifi_seats WHERE request_id = ? AND user_id = ?').bind(r.id, r.host_id).first<{ seat: number }>();
     if (host) await tell(env, deps, host.id, host, to, fresh, hs?.seat ?? null);
   }
-  if (to === 'approved') await refreshTitles(env, deps);
+  if (to === 'approved' && gameId) await refreshTitles(env, deps, false, { game: gameId });  // [S22] the totals count it
   return to;
 }
 

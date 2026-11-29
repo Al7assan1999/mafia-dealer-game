@@ -398,15 +398,16 @@ describe('resilience (Sprint 1)', () => {
   it('S1-2: a phone that goes silent is shown offline, loses the host controls, can be skipped, and comes back', async () => {
     const t = await table(4), [host, b, c, d] = t.players;
     await deal(t, { rules: rules(), counts: { mafia: 1, detective: 0 } });
-    expect(await inDO(t.code, s => s.storage.getAlarm())).toBeLessThanOrEqual(Date.now() + STALE_MS);
+    // [S22, D1] the room doesn't wake every 30 s to look for silent phones: only for its timers and the 12-hour close
+    expect(await inDO(t.code, s => s.storage.getAlarm())).toBeGreaterThan(Date.now() + 3600e3);
     // the host's phone loses its signal: the socket stays open, but nothing comes from it
     const hostSeat = host.view.seat;
     await inDO(t.code, s => { for (const w of s.getWebSockets(t.accts[0].id)) w.serializeAttachment({ at: Date.now() - STALE_MS - 1 }); });
-    expect(await runDurableObjectAlarm(roomStub(t.code))).toBe(true);
+    // the next message anyone sends finds it: shown offline, the controls pass, the socket is closed
+    for (const p of [b, c, d]) p.send({ t: 'night', choice: choose(p), day: p.view.day });
     await b.until(() => b.room.members.find((m: any) => m.uid === t.accts[0].id)?.online === false, 'host shown offline');
     expect(b.me.host).toBe(true);
     await host.until(() => host.closed, 'the silent socket is closed');
-    for (const p of [b, c, d]) p.send({ t: 'night', choice: choose(p), day: p.view.day });
     await b.until(() => b.view.progress?.done === 3, '3 done');
     b.send({ t: 'continue' });
     await b.until(() => phaseOf(b) !== 'night', 'the silent host was skipped');

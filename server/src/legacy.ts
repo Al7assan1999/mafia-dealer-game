@@ -71,6 +71,7 @@ legacyRoutes.post('/import', async c => {
     ]);
     if (res[0].meta.changes) imported++; else duplicates++;
   }
+  if (imported) await refreshTitles(c.env, c.var.deps, true, 'rebuild');  // [S22] the totals count the old games that count now
   // skipped: what the 0.4.0 app reads (its import line fails without it): the entries that couldn't be read
   return c.json({ found, imported, duplicates, broken, waiting, skipped: broken });
 });
@@ -118,6 +119,6 @@ legacyRoutes.put('/players', async c => {
   if (mark === 'real') next.names[name] = to;
   if (mark === 'test') next.tests.push(name);
   await db.prepare("UPDATE settings SET value = ?, updated_at = ? WHERE key = 'old_players'").bind(JSON.stringify(next), c.var.deps.now()).run();
-  await refreshTitles(c.env, c.var.deps, true);  // [1.2.1 hotfix] the titles change now, not at the next game; no notes (Q3)
+  await refreshTitles(c.env, c.var.deps, true, 'rebuild');  // [1.2.1 hotfix] the titles change now, not at the next game; no notes (Q3); [S22] who owns which old game changed: count again
   return c.json({ ok: true, name, mark, link: to });
 });

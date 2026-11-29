@@ -27,7 +27,8 @@ interface RoomState {
 }
 
 export const IDLE_MS = 12 * 3600e3, MAX_MEMBERS = 20, KEEP_EVENTS = 200;
-/** A socket that sent nothing (not even its 10 s "ping") for this long is closed: the phone lost its signal. */
+/** A socket that sent nothing (not even its 10 s "ping") for this long counts as gone: the phone lost its signal.
+ *  1.5.0 (D1): found when it matters (the next message, the host's "Continue anyway"), not by waking every 30 s. */
 export const STALE_MS = 30e3;
 const PROTO = { 'Sec-WebSocket-Protocol': SUBPROTOCOL };
 const rng = () => crypto.getRandomValues(new Uint32Array(1))[0] / 4294967296;
@@ -66,7 +67,18 @@ export class Room extends DurableObject<Env> {
   }
   private save(st: RoomState) { return this.ctx.storage.put('room', st); }
   private sockets(uid?: string, except?: WebSocket) {
-    return this.ctx.getWebSockets(uid).filter(w => w !== except && w.readyState === WebSocket.OPEN);
+    const now = Date.now();  // [S22] a silent socket is away at once, without a wake-up to look
+    return this.ctx.getWebSockets(uid).filter(w => w !== except && w.readyState === WebSocket.OPEN && now - this.seen(w) < STALE_MS);
+  }
+  /** Closes the silent sockets (if the phone is still there, it reconnects). Returns whether any were. */
+  private sweep(except?: WebSocket) {
+    let any = false;
+    for (const w of this.ctx.getWebSockets()) {
+      if (w === except || w.readyState !== WebSocket.OPEN || Date.now() - this.seen(w) < STALE_MS) continue;
+      try { w.close(4001, 'stale'); } catch { /* gone */ }
+      any = true;
+    }
+    return any;
   }
   private online(uid: string, except?: WebSocket) { return this.sockets(uid, except).length > 0; }
   private out(ws: WebSocket, msg: RoomOut) { try { ws.send(JSON.stringify(msg)); } catch { /* closing */ } }
@@ -121,9 +133,10 @@ export class Room extends DurableObject<Env> {
     const at: number[] = [];
     if (st.game?.phase === 'night' && st.game.night.endsAt) at.push(st.game.night.endsAt);
     if (st.game?.hunt?.endsAt) at.push(st.game.hunt.endsAt);  // 1.3.0: the Hunter's aim uses the night timer
-    const open = this.sockets();
-    if (!open.length) at.push(st.lastActive + IDLE_MS);
-    else at.push(Math.min(...open.map(w => this.seen(w))) + STALE_MS);  // the next socket that could go stale
+    // [S22, D1] only what needs a clock: the timers above, and closing a room nobody uses (12 h). Silent sockets are
+    // found when a message comes in, so the room sleeps between actions. [Quin Q1] with a phone still connected after
+    // 12 h of nothing, look again in 12 h: never a wake-up in the past (it would fire again at once, for ever)
+    at.push(this.sockets().length ? Math.max(st.lastActive, Date.now()) + IDLE_MS : st.lastActive + IDLE_MS);
     if (at.length) await this.ctx.storage.setAlarm(Math.min(...at)); else await this.ctx.storage.deleteAlarm();
   }
 
@@ -168,7 +181,7 @@ export class Room extends DurableObject<Env> {
         .bind(id, seat, st.seats[seat], name, g.roles[seat], g.alive[seat] ? 1 : 0)),
     ]);
     st.gameId = id; st.valid = true;
-    await refreshTitles(this.env, { push: fcmSender, now: () => Date.now() });
+    await refreshTitles(this.env, { push: fcmSender, now: () => Date.now() }, false, { game: id });  // [S22] the totals count it
   }
 
   private async close(st: RoomState, why: 'closed') {
@@ -289,11 +302,7 @@ export class Room extends DurableObject<Env> {
     let changed = false;
     if (st.game?.phase === 'night' && st.game.night.endsAt && now >= st.game.night.endsAt) changed = !this.play(st, { t: 'skipPending' });
     else if (st.game?.hunt?.endsAt && now >= st.game.hunt.endsAt) changed = !this.play(st, { t: 'skipPending' });  // he holds fire
-    for (const w of this.sockets()) {
-      if (now - this.seen(w) < STALE_MS) continue;
-      try { w.close(4001, 'stale'); } catch { /* gone */ }  // if the phone is still there, it reconnects
-      changed = true;
-    }
+    if (this.sweep()) changed = true;
     if (!this.sockets().length && now >= st.lastActive + IDLE_MS) return this.close(st, 'closed');
     if (changed) await this.commit(st, before); else await this.schedule(st);
   }
@@ -303,7 +312,11 @@ export class Room extends DurableObject<Env> {
   webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer) {
     if (raw === 'ping') { ws.send('pong'); return; }  // normally answered by Cloudflare before it gets here
     ws.serializeAttachment({ at: Date.now() });
-    return this.serial(() => this.onMessage(ws, raw));
+    return this.serial(async () => {
+      // [S22, D1] a message wakes the room anyway: the silent sockets go now, and everyone sees who is away
+      if (this.sweep(ws)) { const st = await this.load(); if (st) await this.commit(st, statusOf(st)); }
+      return this.onMessage(ws, raw);
+    });
   }
   private async onMessage(ws: WebSocket, raw: string | ArrayBuffer) {
     const uid = this.uidOf(ws);
@@ -405,7 +418,7 @@ export class Room extends DurableObject<Env> {
         await this.env.DB.prepare('UPDATE games SET valid = ? WHERE id = ?').bind(inp.valid ? 1 : 0, st.gameId).run();
         st.valid = inp.valid;
         await this.commit(st, before);  // [1.0.1 hotfix] the host sees the mark at once; the titles are worked out after
-        await refreshTitles(this.env, { push: fcmSender, now: () => Date.now() });
+        await refreshTitles(this.env, { push: fcmSender, now: () => Date.now() }, false, { game: st.gameId });  // [S22] in or out of the totals
         return;
       case 'lobby':
         if (g?.phase !== 'end') return err('phase');

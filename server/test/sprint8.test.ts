@@ -1,6 +1,7 @@
 // Sprint 8: stats (the old app's rules), the Everyone leaderboard, profiles, title notes, and the old history import.
+import { env } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
-import { board, profile, refreshTitles, type SGame } from '../src/stats.ts';
+import { board, countGame, profile, refreshTitles, type SGame } from '../src/stats.ts';
 import { setup } from './helpers.ts';
 import { DB } from './live.ts';
 
@@ -15,6 +16,7 @@ async function game(seats: Seat[], winner: 'mafia' | 'citizens', o: { valid?: bo
       .bind(id, winner, o.valid === false ? 0 : 1, JSON.stringify({ first: o.first ?? null, kills: o.kills ?? [], outs: o.outs ?? [], saves: o.saves ?? [], caught: o.caught ?? [] }), o.at ?? 1_800_000_000_000 - 3600e3, o.source ?? 'online'),
     ...seats.map((s, i) => db.prepare('INSERT INTO game_players (game_id, seat, user_id, name, role, alive) VALUES (?, ?, ?, ?, ?, ?)').bind(id, i, s.id ?? null, s.name, s.role, s.alive === false ? 0 : 1)),
   ]);
+  await countGame(env as any, id, Date.now());  // [S22] counted, as the room and Wi-Fi code count theirs
   return id;
 }
 const sg = (seats: [string, SGame['seats'][0]['role']][], winner: SGame['winner'], ev: Partial<SGame['ev']> = {}): SGame =>
@@ -22,7 +24,7 @@ const sg = (seats: [string, SGame['seats'][0]['role']][], winner: SGame['winner'
     ev: { first: null, kills: [], outs: [], saves: [], caught: [], ...ev } });
 
 describe('stats rules (the old app\'s)', () => {
-  it('leaderboard: win rate with a minimum, then wins, then games; Mafia / Citizen split; the five titles', () => {
+  it('leaderboard: [S22] the adjusted win rate, 5 games to be ranked (10 for full), then wins, then games; Mafia / Citizen split; the five titles', () => {
     const g = [
       sg([['A', 'mafia'], ['B', 'doctor'], ['C', 'detective'], ['D', 'citizen']], 'mafia', { first: 3, kills: [3] }),
       sg([['A', 'mafia'], ['B', 'citizen'], ['C', 'detective'], ['D', 'doctor']], 'mafia', { first: 1, kills: [1], saves: [3] }),
@@ -30,15 +32,17 @@ describe('stats rules (the old app\'s)', () => {
       sg([['A', 'doctor'], ['B', 'mafia'], ['C', 'citizen'], ['D', 'detective']], 'citizens', { caught: [3], saves: [0] }),
       sg([['E', 'mafia'], ['B', 'citizen'], ['C', 'citizen'], ['D', 'doctor']], 'mafia'),
     ];
-    const { ranked, titles } = board(g, 3);
-    expect(ranked.map(p => [p.key, p.w, p.g, p.q])).toEqual([['A', 4, 4, true], ['C', 2, 5, true], ['D', 2, 5, true], ['B', 0, 5, true], ['E', 1, 1, false]]);
-    expect(ranked[0]).toMatchObject({ mg: 2, mw: 2, tg: 2, tw: 2 });
-    expect(titles.best?.key).toBe('A');
-    expect(titles.mafia?.key).toBe('A');            // 2 of 2 as Mafia
+    const { ranked, titles } = board(g);
+    // the average: 9 wins in 20 seats = 45%. C and D: (2 + 9) / 25 = 44%; B: 36%; A (4 of 4) isn't ranked yet
+    expect(ranked.map(p => [p.key, p.w, p.g, p.q, p.prov])).toEqual([['C', 2, 5, true, true], ['D', 2, 5, true, true], ['B', 0, 5, true, true], ['A', 4, 4, false, false], ['E', 1, 1, false, false]]);
+    expect(ranked[0].r).toBeCloseTo(11 / 25);
+    expect(ranked[3]).toMatchObject({ mg: 2, mw: 2, tg: 2, tw: 2 });
+    expect(titles.best?.key).toBe('C');
+    expect(titles.mafia).toBeNull();                // A: 2 of 2 as Mafia, under 5 Mafia games
     expect(titles.det?.key).toBe('C');              // the first with the most catches (C 1, D 1: C counted first)
     expect(titles.doc?.key).toBe('D');              // 2 saves
     expect(titles.first?.key).toBe('D');            // killed first twice
-    expect(board(g.slice(0, 2), 3).titles.best).toBeNull();  // nobody has 3 games
+    expect(board(g.slice(0, 2)).titles.best).toBeNull();  // nobody has 5 games
   });
 
   it('profile: best role, sides, killed most by, best partner, moments, last 8 games newest first', () => {
@@ -66,18 +70,18 @@ describe('the stats screen\'s data', () => {
     await game(seats(), 'citizens', { source: 'wifi', at: 1_800_000_000_000 - 40 * 86400e3 });
     await game(seats(), 'mafia', { valid: false });
     // [QA] a game Sami wasn't in still counts on Sami's phone: the board isn't "my games" any more
-    for (let i = 0; i < 3; i++) await game([{ id: e.id, name: 'Halawy', role: 'mafia' }, { id: b.id, name: 'Dareer', role: 'doctor' }, { id: c.id, name: 'Hokan', role: 'citizen' }, { id: d.id, name: 'Fater', role: 'citizen' }], 'mafia');
+    for (let i = 0; i < 5; i++) await game([{ id: e.id, name: 'Halawy', role: 'mafia' }, { id: b.id, name: 'Dareer', role: 'doctor' }, { id: c.id, name: 'Hokan', role: 'citizen' }, { id: d.id, name: 'Fater', role: 'citizen' }], 'mafia');
     const strip = (j: any) => ({ ...j, me: null, board: j.board.map((r: any) => ({ ...r, me: false })), titles: JSON.parse(JSON.stringify(j.titles).replace(/"me":true/g, '"me":false')) });
     const fromA = (await t.call('GET', '/v1/stats', { token: a.token })).json, fromE = (await t.call('GET', '/v1/stats', { token: e.token })).json;
     expect(strip(fromA)).toEqual(strip(fromE));  // byte for byte the same board, whoever asks
-    expect(fromA.games).toBe(5);
-    expect(fromA.minGames).toBe(3);
+    expect(fromA.games).toBe(7);
+    expect(fromA.minGames).toBe(5);  // [S22] 5 games to be ranked (Halawy has 5)
     expect(fromA.titles.best.handle).toBe('Halawy');
     expect(fromA.me).toMatchObject({ handle: 'Sami', g: 2, me: true });
-    expect(fromE.me).toMatchObject({ handle: 'Halawy', g: 3, w: 3, rank: 1 });
+    expect(fromE.me).toMatchObject({ handle: 'Halawy', g: 5, w: 5, rank: 1, prov: true });
     expect((await t.call('GET', '/v1/stats?source=wifi', { token: a.token })).json.games).toBe(1);
-    expect((await t.call('GET', '/v1/stats?days=30', { token: e.token })).json.games).toBe(4);
-    expect((await t.call('GET', '/v1/stats?board=mine', { token: a.token })).json.games).toBe(5);  // an old app asking for "Mine" gets the one board
+    expect((await t.call('GET', '/v1/stats?days=30', { token: e.token })).json.games).toBe(6);
+    expect((await t.call('GET', '/v1/stats?board=mine', { token: a.token })).json.games).toBe(7);  // an old app asking for "Mine" gets the one board
   });
 
   it('[S13-1] the board: 3-game minimum, the switch hides you (and gives the title to the next), banned never show', async () => {
@@ -136,7 +140,11 @@ describe('importing the old app\'s history', () => {
   const old = (id: number, names: string[], o: Record<string, unknown> = {}) => ({ id, names, roles: ['mafia', 'doctor', 'citizen', 'citizen'].slice(0, names.length), alive: names.map(() => true),
     winner: 'mafia', days: 2, valid: true, hist: ['Night 1: …'], ev: { first: 2, saves: [], caught: [], kills: [2], outs: [] }, acc: null, ...o });
   const real = ['Alhassan', 'Dareer', 'Halawy', 'Sami'];
-  const setList = (names: Record<string, string | null>, tests: string[] = []) => DB().prepare("UPDATE settings SET value = ? WHERE key = 'old_players'").bind(JSON.stringify({ version: 2, names, tests })).run();
+  // [S22] as the admin's Old players screen does it: the list, then the totals counted again
+  const setList = async (names: Record<string, string | null>, tests: string[] = []) => {
+    await DB().prepare("UPDATE settings SET value = ? WHERE key = 'old_players'").bind(JSON.stringify({ version: 2, names, tests })).run();
+    await refreshTitles(env as any, { push: async () => [], now: () => Date.now() }, true, 'rebuild');
+  };
 
   it('[S13-1] only the admin imports; the games are kept; marking names decides what counts, for everyone', async () => {
     const t = await setup(), a = await t.user('Hassan'), boss = await t.user('Boss');

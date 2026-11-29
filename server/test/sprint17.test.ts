@@ -76,7 +76,7 @@ describe('new-role games are saved and counted (migration 0010, S17-5)', () => {
     const g = (winner: SGame['winner'], roles: string[]): SGame => ({ id: Math.random() + '', source: 'online', playedAt: 1, winner, days: 1,
       seats: roles.map((r, i) => seat('p' + i, r)), ev: { first: null, kills: [], outs: [], saves: [], caught: [] } });
     const games = [g('jester', ['mafia', 'sniper', 'jester', 'citizen']), g('citizens', ['mafia', 'sniper', 'jester', 'citizen'])];
-    const { ranked } = board(games, 1);
+    const { ranked } = board(games);
     const by = Object.fromEntries(ranked.map(p => [p.key, p]));
     expect([by.p0.w, by.p1.w, by.p2.w, by.p3.w]).toEqual([0, 1, 1, 1]);
     expect([by.p1.tg, by.p2.tg]).toEqual([2, 0]);  // the Jester is on nobody's side

@@ -136,7 +136,7 @@ describe('saved, counted and readable by older phones (migration 0015, D3, D8)',
     expect(profile(games, 'p0')).toMatchObject({ games: 3, wins: 2 });  // the Mafia lover and the Serial Killer won; the draw is no win
     expect(profile(games, 'p1').wins).toBe(1);
     expect(profile(games, 'p3').wins).toBe(0);
-    const p0 = board(games, 1).ranked.find(r => r.key === 'p0')!;
+    const p0 = board(games).ranked.find(r => r.key === 'p0')!;
     expect([p0.mg, p0.tg]).toEqual([1, 0]);  // the Serial Killer games count neither as Mafia nor as town
   });
 });
