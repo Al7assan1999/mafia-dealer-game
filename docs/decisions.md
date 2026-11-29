@@ -152,3 +152,24 @@ outcome (agreed / his ruling / waiting), one line of why. Decisions before 2026-
   - Deal arbitrary role mixes directly, not only through the modes (All mode needs this).
   - At 5–7 players, try every possible game.
   - Property-based tests that shrink a failure to the smallest game, on a time budget in CI and nightly.
+- **2026-11-29 · The ranking measures how good you are (T1).** His ruling on `docs/sprint-22-stats-research.md`: an adjusted
+  win rate (a Bayesian average), not a total that grows with games played. A short streak no longer tops the board, and a
+  long below-average record stays below average.
+- **2026-11-29 · T2–T10 as suggested.** His ruling, for the Sprint 22 PRD:
+  - A plain adjusted win rate first; the role-adjusted rate later, as a second column.
+  - 20 average games added for the ranking, 10 per role. The averages come from our own games.
+  - 5 games to be ranked, "Provisional" under 10; 5 games in a role for "Best X".
+  - The MVP by points (the table in the research doc), only from the winning side, judged in a playtest.
+  - Old games' MVPs are recomputed; the switch moves titles quietly, once.
+  - The end screen shows only the MVP's reason.
+- **2026-11-29 · Sprint 22 PRD signed off (R1–R16 as suggested).** Parts A (fair stats), C (testing by roles and small
+  tables) and D (rooms that sleep, running totals for the board) now; B (All gets every role) moves to Sprint 23. The
+  Cloudflare account goes Paid ($5) on launch day, his switch. Keep "Last 30 days". Online notices batched later.
+  1.5.0 has no new gate (All waits). Why: his friends asked for A, D must come before Play, C before All's new pairs.
+- **2026-11-29 · [Ben · BA] A vote is judged from the voter's side (Quin Q2, under his T7).** In a Mafia win, a Mafia
+  who helps vote a town player out voted right (+2) and one who votes out his own partner voted wrong (−1): the town's
+  view scored good Mafia play as wrong. A Bodyguard scores only for covering a town player, and a Sniper's bullet a
+  Bodyguard took is judged by its aim (Quin Q14). Judged again in the playtest (T7).
+- **2026-11-29 · Old phones and ballots (Quin Q4, Q13).** His rulings: 1.4.x phones show the new board order with their
+  own raw rates until they update (one order on every phone, S13-1). Who voted for the player put out stays in the
+  end-of-game data (only after the end; nothing on screen beyond the MVP's own count).
