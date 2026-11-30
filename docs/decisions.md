@@ -173,3 +173,21 @@ outcome (agreed / his ruling / waiting), one line of why. Decisions before 2026-
 - **2026-11-29 · Old phones and ballots (Quin Q4, Q13).** His rulings: 1.4.x phones show the new board order with their
   own raw rates until they update (one order on every phone, S13-1). Who voted for the player put out stays in the
   end-of-game data (only after the end; nothing on screen beyond the MVP's own count).
+- **2026-11-29 · Models per persona.** His ruling: plan and review on Opus, routine building on Sonnet (the `david`
+  subagent); a sprint that touches room/hub timing or concurrency, auth or security, D1 migrations, or what Cloudflare
+  bills is marked "build on Opus" in its PRD and built by the main session. Quin stays on Opus, Brad on Sonnet. Why:
+  Sonnet costs half as much and building is most of a sprint's tokens; Quin's review catches what it misses.
+- **2026-11-29 · Sprint 23 adds games that can't stall (Part C).** His points: an online player who never votes holds
+  the game (there is no vote timer; "Continue anyway" only skips offline players), and the last three (Mafia, Citizen,
+  Jester). His ruling: both go into Sprint 23 with All. The last-three rule stays (the Mafia win at night unless the
+  Jester votes with the Citizen); a Vote timer and a "the Mafia can win tonight" line are drafted in
+  `docs/sprint-23-prd.md` Part C, Q10–Q15 open. The sprint is now built on Opus (the timer wakes the room).
+- **2026-11-30 · Sprint 23 PRD signed off (Q1–Q15 as suggested).** All gets every role (B1 table; the Hunter to 16, the
+  Sniper from 17; 13 with 4 Mafia keeps no plain Citizen); a Serial Killer lover shows "Serial Killer" and a Serial
+  Killer + town couple as the last two win as the Lovers; a Jester lover stays "town". The morning's "the Mafia killed"
+  is fixed in every mode. P1 and P2 now, P3 later. A Vote timer (default 60 s, hidden in pass-and-play, no pause or
+  extend, no gate) and the "Mafia can win tonight" line (only with Reveal roles on, for everyone). 1.6.0 with a gate.
+- **2026-11-30 · [Ben · BA] P2 narrowed (Quin Q2).** "If you two are the last alive, you win together" shows only to a
+  couple of two sides (the Serial Killer his own side), as before 1.6.0: a Jester + town couple doesn't win together
+  (E-B5), so promising it was false. The "Mafia can win tonight" line also stays off with any Sniper alive and with Cupid
+  in the deck until a broken heart (Quin Q3, Q13): both were secret. Open for him: Q16, All as the Suggested mode from 9.
