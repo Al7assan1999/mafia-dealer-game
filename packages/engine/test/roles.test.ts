@@ -145,7 +145,7 @@ test('modes: the deck is fixed by player count; each mode has its minimum', () =
   const none = { mafia: 1, doctor: 1, detective: 0 };
   assert.deepEqual(modeCounts('sniper', 6, none, false, {}, true), { mafia: 2, doctor: 1, detective: 1, sniper: 1, jester: 0 });
   assert.deepEqual(modeCounts('jester', 8, none), { mafia: 2, doctor: 1, detective: 1, sniper: 0, jester: 1 });
-  assert.deepEqual(modeCounts('all', 12, none), { mafia: 3, doctor: 1, detective: 1, sniper: 1, jester: 1, bodyguard: 1 });  // 1.1.0: + the Bodyguard
+  assert.deepEqual(modeCounts('all', 12, none, false, {}, false, true), { mafia: 3, doctor: 1, detective: 1, sniper: 1, jester: 1, bodyguard: 1 });  // 1.1.0: + the Bodyguard (1.6.0: the old All deck)
   assert.deepEqual(modeCounts('classic', 8, { mafia: 3, doctor: 1, detective: 1 }), { mafia: 3, doctor: 1, detective: 1 });
   const names = (n: number) => Array.from({ length: n }, (_, i) => 'N' + i);
   assert.equal(validateSetup(names(5), none, 'sniper').error, 'modeFew');

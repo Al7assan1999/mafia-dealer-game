@@ -1,7 +1,7 @@
 // One random game from a seed, checking what must always hold after every action. Returns its record.
 import assert from 'node:assert/strict';
 import { mvpOk } from './explore.ts';
-import { apply, createGame, validateSetup, DEFAULT_RULES, hasFramer, hasSilencer, mafiaRange, winnerOf, maxMafia, MODE_MIN, MODES, seeded, startRecord, step, viewFor, type Action, type GameRecord, type GameState, type Mode, type Rules, type SeatView } from '../src/index.ts';
+import { apply, createGame, validateSetup, DEFAULT_RULES, hasFramer, hasSilencer, mafiaRange, sideOf, winnerOf, maxMafia, MODE_MIN, MODES, seeded, startRecord, step, viewFor, type Action, type GameRecord, type GameState, type Mode, type Rules, type SeatView } from '../src/index.ts';
 
 const alive = (s: GameState) => s.alive.map((a, i) => (a ? i : -1)).filter(i => i >= 0);
 
@@ -23,7 +23,8 @@ export function play(seed: number, fix?: Fix): { steps: number; rec: GameRecord;
   const rec = startRecord(s);
   // [Quin Q1] rv 3 only for the new modes, or a count 1.3.x would not have dealt (so 1.3.x phones replay the rest)
   const old = validateSetup(names, { mafia, doctor: 1, detective: mafia >= 2 ? 1 : 0 }, mode, bodyguard, rules, true);
-  const rv = mode === 'lovers' || mode === 'lonewolves' || old.error || old.counts.mafia !== s.roles.filter(x => x === 'mafia').length ? 3 : 2;
+  const all16 = mode === 'all';  // 1.6.0: All with every role (rv 4)
+  const rv = all16 ? 4 : mode === 'lovers' || mode === 'lonewolves' || old.error || old.counts.mafia !== s.roles.filter(x => x === 'mafia').length ? 3 : 2;
   const go = (a: Action) => {
     const res = step(rec, s, a, { rng: r, now: now += 1000 });
     assert.ok(res.ok, `seed ${seed}: ${a.t} refused (${!res.ok && res.error})`);
@@ -46,7 +47,7 @@ export function play(seed: number, fix?: Fix): { steps: number; rec: GameRecord;
       if (w === 'mafia') assert.ok(k === 0 && m >= al.length - m);
       if (w === 'killer') assert.ok(k === 1 && al.length <= 2 && m === 0, 'the Serial Killer alone, or with one non-Mafia');
       if (w === 'draw') assert.ok(al.length === 0 || (k === 1 && m === 1 && al.length === 2), 'a draw: nobody, or the Serial Killer and one Mafia');
-      if (w === 'lovers') assert.ok(al.length === 2 && s.lovers!.every(x => s.alive[x]) && (s.roles[s.lovers![0]] === 'mafia') !== (s.roles[s.lovers![1]] === 'mafia'));
+      if (w === 'lovers') assert.ok(al.length === 2 && s.lovers!.every(x => s.alive[x]) && sideOf(s.roles[s.lovers![0]]) !== sideOf(s.roles[s.lovers![1]]));
     }
     else if (s.hunt) { assert.ok(winnerOf(s) !== 'citizens' && !s.alive[s.hunt.seat] && s.roles[s.hunt.seat] === 'hunter', 'a dead Hunter aims, the town has not won');
       assert.ok(s.phase === 'morning' || s.phase === 'verdict'); }
@@ -56,10 +57,10 @@ export function play(seed: number, fix?: Fix): { steps: number; rec: GameRecord;
     // 1.3.0
     assert.ok(!(s.roles.includes('sniper') && s.roles.includes('hunter')), 'never the Sniper and the Hunter');
     if (range) assert.ok(s.roles.filter(x => x === 'mafia').length >= range.min && s.roles.filter(x => x === 'mafia').length <= range.max, 'Mafia inside the range');
-    if (s.framer !== undefined) assert.ok(s.roles[s.framer] === 'mafia' && s.framer !== s.sheikh && hasFramer(mode, n), 'the Framer');
-    else assert.ok(!hasFramer(mode, n));
-    if (s.silencer !== undefined) assert.ok(s.roles[s.silencer] === 'mafia' && s.silencer !== s.sheikh && s.silencer !== s.framer && hasSilencer(mode, n), 'the Silencer');
-    else assert.ok(!hasSilencer(mode, n));
+    if (s.framer !== undefined) assert.ok(s.roles[s.framer] === 'mafia' && s.framer !== s.sheikh && hasFramer(mode, n, all16), 'the Framer');
+    else assert.ok(!hasFramer(mode, n, all16));
+    if (s.silencer !== undefined) assert.ok(s.roles[s.silencer] === 'mafia' && s.silencer !== s.sheikh && s.silencer !== s.framer && hasSilencer(mode, n, all16), 'the Silencer');
+    else assert.ok(!hasSilencer(mode, n, all16));
     if (s.phase === 'end') { assert.equal(s.hunt ?? null, null); mvpOk(s, `seed ${seed}`); }
     for (const x of s.mayors ?? []) assert.equal(s.roles[x], 'mayor');
     const powers = ['doctor', 'bodyguard', 'detective', 'sniper', 'mafia', 'killer', 'cupid'];

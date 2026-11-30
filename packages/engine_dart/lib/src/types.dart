@@ -30,15 +30,18 @@ class Rules {
   final bool ghost, skipVote;
   /// A tied Mafia vote kills nobody (Sprint 7). Records from before it lack the key: random pick ([recordRules]).
   final bool tieSkip;
+  /// 1.6.0: vote timer, seconds (0 = none, and absent from the JSON): when it runs out, who hasn't voted abstains.
+  final int voteT;
   const Rules({
     required this.skip, required this.norep, required this.saverev, required this.decoy, required this.self,
     required this.rep, required this.reveal, required this.timer, required this.nightT, required this.ghost,
-    required this.skipVote, this.tieSkip = true,
+    required this.skipVote, this.tieSkip = true, this.voteT = 0,
   });
 
   Map<String, Object?> toJson() => {
         'skip': skip, 'norep': norep, 'saverev': saverev, 'decoy': decoy, 'self': self, 'rep': rep,
         'reveal': reveal, 'timer': timer, 'nightT': nightT, 'ghost': ghost, 'skipVote': skipVote, 'tieSkip': tieSkip,
+        if (voteT != 0) 'voteT': voteT,
       };
 
   /// [over] replaces some fields (like `{...rules, ...over}`); throws on a wrong type.
@@ -47,7 +50,8 @@ class Rules {
     bool b(String k) => m[k] as bool;
     int i(String k) => (m[k] as num).toInt();
     return Rules(skip: b('skip'), norep: b('norep'), saverev: b('saverev'), decoy: b('decoy'), self: b('self'),
-        rep: b('rep'), reveal: b('reveal'), timer: i('timer'), nightT: i('nightT'), ghost: b('ghost'), skipVote: b('skipVote'), tieSkip: b('tieSkip'));
+        rep: b('rep'), reveal: b('reveal'), timer: i('timer'), nightT: i('nightT'), ghost: b('ghost'), skipVote: b('skipVote'), tieSkip: b('tieSkip'),
+        voteT: m['voteT'] == null ? 0 : i('voteT'));
   }
 }
 
@@ -73,7 +77,8 @@ class Setup {
   final Mode mode;
   final bool bodyguard; // the Sniper and Jester modes' optional Bodyguard (1.1.0, his ruling)
   final bool legacy; // a record from before 1.4.0 (rv 2): the Sniper, Jester and Bodyguard modes had no Mafia range
-  const Setup(this.names, this.counts, this.rules, [this.mode = 'classic', this.bodyguard = false, this.legacy = false]);
+  final bool oldAll; // 1.6.0: a setup from before 1.6.0 (rv below 4): All deals only the Sniper, the Jester and the Bodyguard
+  const Setup(this.names, this.counts, this.rules, [this.mode = 'classic', this.bodyguard = false, this.legacy = false, this.oldAll = false]);
 }
 
 /// Discussion timer: left = seconds at the last change; while running it counts down from `at` (ms).
@@ -170,8 +175,9 @@ class Vote {
   final int id;
   final bool open;
   final SplayTreeMap<int, Object> votes; // seat -> seat, 'none' or 'abstain'
-  Vote(this.id, this.open, [SplayTreeMap<int, Object>? votes]) : votes = votes ?? SplayTreeMap();
-  Vote copy() => Vote(id, open, SplayTreeMap.of(votes));
+  final int? endsAt; // 1.6.0: the vote timer's end (ms); null = no timer
+  Vote(this.id, this.open, [SplayTreeMap<int, Object>? votes, this.endsAt]) : votes = votes ?? SplayTreeMap();
+  Vote copy() => Vote(id, open, SplayTreeMap.of(votes), endsAt);
 }
 
 class Verdict {

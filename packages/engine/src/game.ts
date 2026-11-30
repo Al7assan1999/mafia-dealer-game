@@ -1,6 +1,6 @@
 // The game as a state machine: apply(state, action) -> new state + events. Ported 1:1 from the app's
 // game/night.ts, day.ts, end.ts and mp/hostGame.ts (the host's checks on players' messages included).
-import type { Action, Ctx, GameEvent, GameState, LogEvent, NightChoice, NightOptions, Result, TallyLine, Winner } from './types.ts';
+import type { Action, Ctx, GameEvent, GameState, LogEvent, NightChoice, NightOptions, Result, Role, TallyLine, Winner } from './types.ts';
 
 export const aliveSeats = (s: GameState) => s.alive.map((a, i) => (a ? i : -1)).filter(i => i >= 0);
 const seatOk = (s: GameState, i: unknown): i is number => Number.isInteger(i) && (i as number) >= 0 && (i as number) < s.names.length;
@@ -55,13 +55,30 @@ export function readsOf(s: GameState) {
   return m;
 }
 
+/** A lover's side (what the partner learns, and what makes a couple mixed). 1.6.0 (E-B1, E-B2): the Serial Killer is his
+ *  own side; the Jester counts as town (E-B5, E-B15). */
+export const sideOf = (r: Role): 'mafia' | 'killer' | 'town' => (r === 'mafia' ? 'mafia' : r === 'killer' ? 'killer' : 'town');
+
+/** 1.6.0 (docs/sprint-23-prd.md C2): with "Reveal roles" on, in the morning or the day, one more night kill gives the
+ *  Mafia as many players as everyone else, and nobody alive could stop or undo it (a Doctor, a Bodyguard, the Serial
+ *  Killer, a Hunter, a Sniper: [Quin Q3] whether his bullet is spent is secret), and nobody was removed (their roles stay
+ *  secret). [Quin Q13] With Cupid in the deck and no broken heart yet a couple may live (a skipped link is secret): no line. */
+export function mafiaCanWinTonight(s: GameState): boolean {
+  if (!s.rules.reveal || s.hunt || (s.phase !== 'morning' && s.phase !== 'day')) return false;
+  const a = aliveSeats(s), m = a.filter(i => s.roles[i] === 'mafia').length, L = s.lovers;
+  // a removed player's role is never shown, so after a removal the count isn't public: no line
+  if (!m || (L && s.alive[L[0]] && s.alive[L[1]]) || s.stats.removed?.length || (s.roles.includes('cupid') && !s.stats.hearts?.length)) return false;
+  if (a.some(i => ['doctor', 'bodyguard', 'killer', 'hunter', 'sniper'].includes(s.roles[i]))) return false;
+  return m === a.length - m - 1;
+}
+
 /** Winner when the Mafia are all gone, or as many as everyone else. 1.4.0 (his rulings R3, the PRD): a mixed couple who
  *  are the last two win; while the Serial Killer lives nobody else wins: he wins alone or as one of two with a
  *  non-Mafia, and he with one Mafia is a draw; nobody left is a draw. */
 export function winnerOf(s: GameState): Winner | null {
   const a = aliveSeats(s), m = a.filter(i => s.roles[i] === 'mafia').length, k = a.filter(i => s.roles[i] === 'killer').length, L = s.lovers;
   if (!a.length) return 'draw';
-  if (L && a.length === 2 && a.includes(L[0]) && a.includes(L[1]) && (s.roles[L[0]] === 'mafia') !== (s.roles[L[1]] === 'mafia')) return 'lovers';
+  if (L && a.length === 2 && a.includes(L[0]) && a.includes(L[1]) && sideOf(s.roles[L[0]]) !== sideOf(s.roles[L[1]])) return 'lovers';
   if (k) return a.length === k ? 'killer' : a.length === 2 ? (m ? 'draw' : 'killer') : null;
   return m === 0 ? 'citizens' : m >= a.length - m ? 'mafia' : null;
 }
@@ -330,7 +347,7 @@ export function apply(prev: GameState, a: Action, ctx: Ctx): Result<{ state: Gam
     case 'startVote':
       if (s.phase !== 'day') return fail('phase');
       pauseTimer();
-      s.vote = { id: ctx.now, open: !!a.open, votes: {} };
+      s.vote = { id: ctx.now, open: !!a.open, votes: {}, ...(s.rules.voteT ? { endsAt: ctx.now + s.rules.voteT * 1000 } : {}) };  // 1.6.0: the vote timer
       // 1.4.0 (D7): the silenced player can't vote: he abstains from the start
       if (s.silenced != null && s.alive[s.silenced]) s.vote.votes[s.silenced] = 'abstain';
       phase('vote'); break;

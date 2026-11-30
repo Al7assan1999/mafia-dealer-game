@@ -58,11 +58,19 @@ test('records from 1.3 (rv 2: before the Serial Killer, Cupid, the Silencer and 
   old.forEach((r, i) => { const x = replay(r); assert.ok(x.ok, `game ${i + 1}: ${!x.ok && x.error}`); });
 });
 
+test('records from 1.5 (rv 2 and 3: before All dealt every role) still replay to their result', () => {
+  const old: GameRecord[] = JSON.parse(readFileSync(new URL('../fixtures/records-1.5.json', import.meta.url), 'utf8'));
+  assert.equal(old.length, SEEDS);
+  assert.ok(old.every(r => r.rv === 2 || r.rv === 3) && old.some(r => r.mode === 'all'), 'the old All deck is in it');
+  old.forEach((r, i) => { const x = replay(r); assert.ok(x.ok, `game ${i + 1}: ${!x.ok && x.error}`); });
+});
+
 test('the shared games cover every mode and every 1.0.0 ending', () => {
   const saved: GameRecord[] = JSON.parse(readFileSync(FILE, 'utf8'));
   for (const m of ['classic', 'sniper', 'jester', 'bodyguard', 'all', 'avenger', 'shadows', 'lovers', 'lonewolves']) assert.ok(saved.some(r => r.mode === m), 'mode ' + m);
   // [Quin Q1] a deal 1.3.x could have made stays rv 2; the new modes and the new counts are rv 3
-  assert.ok(saved.every(r => r.rv === 2 || r.rv === 3) && saved.some(r => r.rv === 2) && saved.some(r => r.rv === 3), 'both rule versions');
+  assert.ok(saved.every(r => r.rv === 2 || r.rv === 3 || r.rv === 4) && saved.some(r => r.rv === 2) && saved.some(r => r.rv === 3), 'both rule versions');
+  assert.ok(saved.every(r => (r.rv === 4) === (r.mode === 'all')), '1.6.0: All is always rv 4, and only All');
   assert.ok(saved.every(r => r.rv === 3 || (r.mode !== 'lovers' && r.mode !== 'lonewolves')), 'the new modes are always rv 3');
   assert.ok(saved.some(r => r.log.some(e => e.t === 'night' && e.guard?.length)), 'a Bodyguard on guard');
   for (const w of ['mafia', 'citizens']) assert.ok(saved.some(r => r.winner === w), 'winner ' + w);  // the Jester's win: roles.test.ts

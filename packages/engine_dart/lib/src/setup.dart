@@ -36,8 +36,9 @@ const modes = <Mode>['classic', 'sniper', 'jester', 'bodyguard', 'all', 'avenger
 const modeMin = <Mode, int>{'classic': 4, 'sniper': 6, 'jester': 6, 'bodyguard': 6, 'all': 9, 'avenger': 6, 'shadows': 8, 'lovers': 8, 'lonewolves': 9};
 
 /// 1.4.0: the Framer and the Silencer, by mode and player count (a Mafia with a power each, like the Sheikh).
-bool hasFramer(Mode mode, int n) => mode == 'shadows' || (mode == 'lonewolves' && n >= 13);
-bool hasSilencer(Mode mode, int n) => mode == 'lonewolves' && n >= 11;
+/// 1.6.0: all16 = the All deck with every role (a 1.6.0 setup, rv 4): the Framer from 9, the Silencer from 11.
+bool hasFramer(Mode mode, int n, [bool all16 = false]) => mode == 'shadows' || (mode == 'lonewolves' && n >= 13) || (all16 && mode == 'all' && n >= 9);
+bool hasSilencer(Mode mode, int n, [bool all16 = false]) => (mode == 'lonewolves' && n >= 11) || (all16 && mode == 'all' && n >= 11);
 
 /// 1.3.0, his rule: how far the table rules lean, against the way the group usually plays (reveal off, the Doctor may
 /// protect himself, decoy on, Reveal saves off). Mafia points minus town points (docs/sprint-20-roles.md §8 C).
@@ -49,9 +50,10 @@ int lean(Rules? r) => r == null
 /// 1.3.0: the Mafia counts a mode lets the table pick for n players, and the default (§8 B). A lean of 2 or more takes
 /// the higher count away, -2 or less the lower one. Classic and All: null. 1.4.0: Lovers, Lone Wolves, and the Sniper,
 /// Jester and Bodyguard modes (their default is the count they always dealt); legacy: a record from before 1.4.0.
-({int min, int max, int def})? mafiaRange(Mode mode, int n, [Rules? rules, bool legacy = false]) {
+({int min, int max, int def})? mafiaRange(Mode mode, int n, [Rules? rules, bool legacy = false, bool oldAll = false]) {
   final old = mode == 'sniper' || mode == 'jester' || mode == 'bodyguard';
-  if (mode == 'classic' || mode == 'all' || (old && legacy)) return null;
+  if (mode == 'classic' || (mode == 'all' && (legacy || oldAll)) || (old && legacy)) return null;
+  if (mode == 'all') mode = 'lovers'; // 1.6.0: All has the Lovers mode's bands
   var (min, max) = mode == 'avenger' || old
       ? (n <= 5 ? (1, 1) : n == 6 ? (1, 2) : n <= 9 ? (2, 2) : n <= 13 ? (2, 3) : n <= 17 ? (3, 4) : (4, 5))
       : mode == 'shadows' ? (n <= 8 ? (2, 2) : n <= 13 ? (2, 3) : n <= 17 ? (3, 4) : (4, 5))
@@ -68,10 +70,15 @@ int lean(Rules? r) => r == null
 
 /// The deck a mode deals for n players. Classic: the table's counts; the others: fixed by n (Mafia about one in four,
 /// the Detective with 2+ Mafia, plus the mode's own roles). bg: the Sniper and Jester modes' optional Bodyguard (1.1.0).
-Counts modeCounts(Mode mode, int n, Counts counts, [bool bg = false, Rules? rules, bool legacy = false]) {
+Counts modeCounts(Mode mode, int n, Counts counts, [bool bg = false, Rules? rules, bool legacy = false, bool oldAll = false]) {
   if (mode == 'classic') return normalizeCounts(n, counts);
-  final range = mafiaRange(mode, n, rules, legacy);
+  final range = mafiaRange(mode, n, rules, legacy, oldAll);
   final m = range == null ? recMafia(n) : counts.mafia >= range.min && counts.mafia <= range.max ? counts.mafia : range.def;
+  // 1.6.0: All with every role (docs/sprint-23-prd.md B1); the Hunter to 16, the Sniper from 17
+  if (mode == 'all' && !legacy && !oldAll) {
+    return Counts(m, 1, 1, bodyguard: 1, hunter: n < 17 ? 1 : 0, sniper: n >= 17 ? 1 : 0, jester: 1,
+        mayor: n >= 11 ? 1 : 0, cupid: n >= 11 ? 1 : 0, watcher: n >= 13 ? 1 : 0, killer: n >= 13 ? 1 : 0);
+  }
   // 1.3.0: Avenger (the Hunter, never the Sniper) and Shadows (the Sniper, never the Hunter); 1.4.0: Lovers, Lone Wolves
   if (mode == 'avenger') return Counts(m, 1, m >= 2 ? 1 : 0, hunter: 1, mayor: n >= 7 ? 1 : 0, jester: n >= 9 ? 1 : 0, bodyguard: n >= 13 ? 1 : 0);
   if (mode == 'shadows') {
@@ -95,8 +102,8 @@ Counts modeCounts(Mode mode, int n, Counts counts, [bool bg = false, Rules? rule
 /// 'tooFew' | 'tooManyPlayers' | 'tooManyRoles' | 'mafiaGap' | 'badName' | 'dupNames' | 'modeFew' | 'sniperHunter'
 typedef SetupCheck = ({Counts counts, String? error});
 
-SetupCheck validateSetup(List<String> names, Counts counts, [Mode mode = 'classic', bool bg = false, Rules? rules, bool legacy = false]) {
-  final n = names.length, c = modeCounts(mode, n, counts, bg, rules, legacy);
+SetupCheck validateSetup(List<String> names, Counts counts, [Mode mode = 'classic', bool bg = false, Rules? rules, bool legacy = false, bool oldAll = false]) {
+  final n = names.length, c = modeCounts(mode, n, counts, bg, rules, legacy, oldAll);
   SetupCheck err(String e) => (counts: c, error: e);
   if (n < minPlayers) return err('tooFew');
   if (n > maxPlayers) return err('tooManyPlayers');
@@ -131,6 +138,9 @@ String presetOf(Rules r) {
 
 /// Night timer choices, seconds (0 = off).
 const nightTimes = [0, 30, 45, 60, 90, 120, 180];
+/// 1.6.0: vote timer choices, seconds (0 = off); a new online or Wi-Fi room starts at 60 (his ruling Q10).
+const voteTimes = [0, 30, 60, 90, 120];
+const roomVoteT = 60;
 
 /// Fisher-Yates with the given random source.
 List<T> shuffle<T>(List<T> a, Rng rng) {
@@ -153,7 +163,8 @@ bool _sameAsLegacy(Setup setup, Counts counts) {
 /// Deals a new game (phase deal), or returns the setup error.
 ({GameState? state, String? error}) createGame(Setup setup, Rng rng, [int deal = 1]) {
   if (!modes.contains(setup.mode)) return (state: null, error: 'mode');
-  final v = validateSetup(setup.names, setup.counts, setup.mode, setup.bodyguard, setup.rules, setup.legacy);
+  final all16 = setup.mode == 'all' && !setup.legacy && !setup.oldAll; // 1.6.0: All with every role (rv 4)
+  final v = validateSetup(setup.names, setup.counts, setup.mode, setup.bodyguard, setup.rules, setup.legacy, !all16);
   if (v.error != null) return (state: null, error: v.error);
   final names = setup.names.map((x) => x.trim()).toList(), rules = setup.rules, deck = <Role>[], c = v.counts;
   // new roles go at the end: the decks (and so the shuffles) of the older modes stay as they were
@@ -169,11 +180,11 @@ bool _sameAsLegacy(Setup setup, Counts counts) {
   final roles = shuffle(deck, rng), mafia = [for (var i = 0; i < roles.length; i++) if (roles[i] == Role.mafia) i];
   final sheikh = mafia[(rng() * mafia.length).floor()]; // one of the Mafia, at random
   int? framer, silencer;
-  if (hasFramer(setup.mode, names.length)) { // 1.3.0: the Framer, another Mafia than the Sheikh, at random
+  if (hasFramer(setup.mode, names.length, all16)) { // 1.3.0: the Framer, another Mafia than the Sheikh, at random
     final others = mafia.where((i) => i != sheikh).toList();
     framer = others[(rng() * others.length).floor()];
   }
-  if (hasSilencer(setup.mode, names.length)) { // 1.4.0: the Silencer, another Mafia than the Sheikh and the Framer
+  if (hasSilencer(setup.mode, names.length, all16)) { // 1.4.0: the Silencer, another Mafia than the Sheikh and the Framer
     final others = mafia.where((i) => i != sheikh && i != framer).toList();
     silencer = others[(rng() * others.length).floor()];
   }
@@ -181,7 +192,7 @@ bool _sameAsLegacy(Setup setup, Counts counts) {
     state: GameState(
       deal: deal, names: names, roles: roles, alive: names.map((_) => true).toList(), rules: rules,
       mode: setup.mode, sheikh: sheikh, framer: framer, silencer: silencer,
-      rv: setup.legacy || _sameAsLegacy(setup, v.counts) ? 2 : 3, // [Quin Q1] rv 3 only when a 1.3.x phone couldn't replay it
+      rv: all16 ? 4 : setup.legacy || _sameAsLegacy(setup, v.counts) ? 2 : 3, // [Quin Q1] rv 3 only when a 1.3.x phone couldn't replay it
       phase: Phase.deal, day: 1, night: Night(), skipUsed: false, lastTarget: null, lastProt: SplayTreeMap(),
       morning: null, timer: DayTimer(false, rules.timer, 0), vote: null, verdict: null, winner: null, log: [],
       stats: Stats(),

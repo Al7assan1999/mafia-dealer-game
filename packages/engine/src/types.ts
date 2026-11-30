@@ -23,13 +23,15 @@ export interface Rules {
   ghost: boolean;     // dead players see every role
   skipVote: boolean;  // false: "no one" votes don't count, the most-voted player is out
   tieSkip: boolean;   // a tied Mafia vote kills nobody (Sprint 7). Records from before it lack the key: random pick
+  voteT?: number;     // 1.6.0: vote timer, seconds (absent / 0 = none): when it runs out, who hasn't voted abstains
 }
 
 export interface Counts { mafia: number; doctor: number; detective: number; sniper?: number; jester?: number; bodyguard?: number; hunter?: number; mayor?: number; watcher?: number; killer?: number; cupid?: number }
 
 /** bodyguard: the Sniper and Jester modes' optional Bodyguard (1.1.0, his ruling) */
 /** legacy: a record from before 1.4.0 (rv 2), when the Sniper, Jester and Bodyguard modes had no Mafia range */
-export interface Setup { names: string[]; counts: Counts; rules: Rules; mode?: Mode; bodyguard?: boolean; legacy?: boolean }
+/** oldAll: a setup from before 1.6.0, when All dealt only the Sniper, the Jester and the Bodyguard (records: rv below 4) */
+export interface Setup { names: string[]; counts: Counts; rules: Rules; mode?: Mode; bodyguard?: boolean; legacy?: boolean; oldAll?: boolean }
 
 /** Random number in [0, 1). Passed in so a game can be replayed in tests. */
 export type Rng = () => number;
@@ -94,7 +96,7 @@ export interface GameState {
   lovers?: [number, number] | null;
   /** 2 = the 1.1.0 rules: the Detective never checks a player twice, no Sniper shot on night 1, the Bodyguard.
    *  Absent in older games (they replay by their own rules). */
-  rv?: 2 | 3;  // 3 = 1.4.0: the Sniper, Jester and Bodyguard modes have a Mafia range (older records replay without)
+  rv?: 2 | 3 | 4;  // 3 = 1.4.0: the Sniper, Jester and Bodyguard modes have a Mafia range (older records replay without); 4 = 1.6.0: All deals every role
   phase: Phase;
   day: number;
   night: {
@@ -121,7 +123,7 @@ export interface GameState {
   // order (deaths) and who died of a broken heart (hearts)
   morning: { dead: number | null; saved: number | null; dead2?: number | null; deaths?: number[]; hearts?: number[] } | null;
   timer: Timer;
-  vote: { id: number; open: boolean; votes: Record<number, VoteChoice> } | null;
+  vote: { id: number; open: boolean; votes: Record<number, VoteChoice>; endsAt?: number } | null;  // endsAt: 1.6.0, the vote timer's end (ms)
   verdict: { out: number | null; kind: 'out' | 'skipped' | 'tie'; tally: TallyLine[] | null } | null;
   winner: Winner | null;
   log: LogEvent[];               // the game's history, as data (the app writes the text)

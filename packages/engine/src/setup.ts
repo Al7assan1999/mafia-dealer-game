@@ -30,16 +30,20 @@ export function normalizeCounts(n: number, counts: Counts): Counts {
 export const MODES: Mode[] = ['classic', 'sniper', 'jester', 'bodyguard', 'all', 'avenger', 'shadows', 'lovers', 'lonewolves'];
 export const MODE_MIN: Record<Mode, number> = { classic: 4, sniper: 6, jester: 6, bodyguard: 6, all: 9, avenger: 6, shadows: 8, lovers: 8, lonewolves: 9 };
 /** 1.4.0: the Framer and the Silencer, by mode and player count (a Mafia with a power each, like the Sheikh) */
-export const hasFramer = (mode: Mode, n: number) => mode === 'shadows' || (mode === 'lonewolves' && n >= 13);
-export const hasSilencer = (mode: Mode, n: number) => mode === 'lonewolves' && n >= 11;
+/** 1.6.0: all16 = the All deck with every role (a 1.6.0 setup, rv 4): the Framer from 9, the Silencer from 11 */
+export const hasFramer = (mode: Mode, n: number, all16 = false) => mode === 'shadows' || (mode === 'lonewolves' && n >= 13) || (all16 && mode === 'all' && n >= 9);
+export const hasSilencer = (mode: Mode, n: number, all16 = false) => (mode === 'lonewolves' && n >= 11) || (all16 && mode === 'all' && n >= 11);
 export const isMode = (m: unknown): m is Mode => MODES.includes(m as Mode);
 
 /** The deck a mode deals for n players. Classic: the table's counts; the others: fixed by n (Mafia about one in four,
  *  the Detective with 2+ Mafia, plus the mode's own roles). bg: the Sniper and Jester modes' optional Bodyguard (1.1.0). */
-export function modeCounts(mode: Mode, n: number, counts: Counts, bg = false, rules: Partial<Rules> = {}, legacy = false): Counts {
+export function modeCounts(mode: Mode, n: number, counts: Counts, bg = false, rules: Partial<Rules> = {}, legacy = false, oldAll = false): Counts {
   if (mode === 'classic') return normalizeCounts(n, counts);
-  const range = mafiaRange(mode, n, rules, legacy);
+  const range = mafiaRange(mode, n, rules, legacy, oldAll);
   const m = !range ? recMafia(n) : Number.isInteger(counts.mafia) && counts.mafia >= range.min && counts.mafia <= range.max ? counts.mafia : range.def;
+  if (mode === 'all' && !legacy && !oldAll)  // 1.6.0: every role (docs/sprint-23-prd.md B1); the Hunter to 16, the Sniper from 17
+    return { mafia: m, doctor: 1, detective: 1, bodyguard: 1, hunter: n < 17 ? 1 : 0, sniper: n >= 17 ? 1 : 0, jester: 1,
+      mayor: n >= 11 ? 1 : 0, cupid: n >= 11 ? 1 : 0, watcher: n >= 13 ? 1 : 0, killer: n >= 13 ? 1 : 0 };
   if (mode === 'avenger' || mode === 'shadows' || mode === 'lovers' || mode === 'lonewolves') {
     // 1.3.0: Avenger (the Hunter, never the Sniper) and Shadows (the Sniper, never the Hunter), docs/sprint-20-roles.md §5–8;
     // 1.4.0: Lovers (Cupid) and Lone Wolves (the Serial Killer), docs/sprint-21-prd.md
@@ -65,9 +69,10 @@ export function lean(r: Partial<Rules>): number {
 /** 1.3.0: the Mafia counts a mode lets the table pick for n players, and the default (§8 B). A lean of 2 or more takes
  *  the higher count away, -2 or less the lower one. Classic and All: null. 1.4.0: Lovers, Lone Wolves, and the Sniper,
  *  Jester and Bodyguard modes (their default is the count they always dealt); legacy: a record from before 1.4.0. */
-export function mafiaRange(mode: Mode, n: number, rules: Partial<Rules> = {}, legacy = false): { min: number; max: number; def: number } | null {
+export function mafiaRange(mode: Mode, n: number, rules: Partial<Rules> = {}, legacy = false, oldAll = false): { min: number; max: number; def: number } | null {
   const old = mode === 'sniper' || mode === 'jester' || mode === 'bodyguard';
-  if (mode === 'classic' || mode === 'all' || (old && legacy)) return null;
+  if (mode === 'classic' || (mode === 'all' && (legacy || oldAll)) || (old && legacy)) return null;
+  if (mode === 'all') mode = 'lovers';  // 1.6.0: All has the Lovers mode's bands
   let [min, max] = mode === 'avenger' || old
     ? (n <= 5 ? [1, 1] : n === 6 ? [1, 2] : n <= 9 ? [2, 2] : n <= 13 ? [2, 3] : n <= 17 ? [3, 4] : [4, 5])
     : mode === 'shadows' ? (n <= 8 ? [2, 2] : n <= 13 ? [2, 3] : n <= 17 ? [3, 4] : [4, 5])
@@ -81,8 +86,8 @@ export function mafiaRange(mode: Mode, n: number, rules: Partial<Rules> = {}, le
 export type SetupError = 'tooFew' | 'tooManyPlayers' | 'tooManyRoles' | 'mafiaGap' | 'badName' | 'dupNames' | 'modeFew' | 'sniperHunter';
 
 /** Checks a setup. Returns the counts it would really use and the first problem, if any. */
-export function validateSetup(names: string[], counts: Counts, mode: Mode = 'classic', bg = false, rules: Partial<Rules> = {}, legacy = false): { counts: Counts; error: SetupError | null } {
-  const n = names.length, c = modeCounts(mode, n, counts, bg, rules, legacy);
+export function validateSetup(names: string[], counts: Counts, mode: Mode = 'classic', bg = false, rules: Partial<Rules> = {}, legacy = false, oldAll = false): { counts: Counts; error: SetupError | null } {
+  const n = names.length, c = modeCounts(mode, n, counts, bg, rules, legacy, oldAll);
   const err = (error: SetupError) => ({ counts: c, error });
   if (n < MIN_PLAYERS) return err('tooFew');
   if (n > MAX_PLAYERS) return err('tooManyPlayers');
@@ -107,6 +112,8 @@ export const presetOf = (r: Rules) =>
   (Object.keys(PRESETS) as (keyof typeof PRESETS)[]).find(p => Object.entries(PRESETS[p]).every(([k, v]) => r[k as keyof Rules] === v)) || 'custom';
 /** Night timer choices, seconds (0 = off). */
 export const NIGHT_TIMES = [0, 30, 45, 60, 90, 120, 180];
+/** 1.6.0: vote timer choices, seconds (0 = off); a new online or Wi-Fi room starts at 60 (his ruling Q10). */
+export const VOTE_TIMES = [0, 30, 60, 90, 120], ROOM_VOTE_T = 60;
 
 /** Fisher-Yates with the given random source. */
 export function shuffle<T>(a: T[], rng: Rng): T[] {
@@ -125,7 +132,8 @@ function sameAsLegacy(setup: Setup, mode: Mode, counts: Counts): boolean {
 export function createGame(setup: Setup, rng: Rng, deal = 1): Result<{ state: GameState }> {
   const mode = setup.mode ?? 'classic';
   if (!isMode(mode)) return { ok: false, error: 'mode' };
-  const rules0: Rules = { ...DEFAULT_RULES, ...setup.rules }, v = validateSetup(setup.names, setup.counts, mode, !!setup.bodyguard, rules0, !!setup.legacy);
+  const all16 = mode === 'all' && !setup.legacy && !setup.oldAll;  // 1.6.0: All with every role (rv 4)
+  const rules0: Rules = { ...DEFAULT_RULES, ...setup.rules }, v = validateSetup(setup.names, setup.counts, mode, !!setup.bodyguard, rules0, !!setup.legacy, !all16);
   if (v.error) return { ok: false, error: v.error };
   const names = setup.names.map(x => x.trim()), rules = rules0, deck: Role[] = [];
   // new roles go at the end: the decks (and so the shuffles) of the older modes stay as they were
@@ -135,17 +143,17 @@ export function createGame(setup: Setup, rng: Rng, deal = 1): Result<{ state: Ga
   const state: GameState = {
     v: 1, deal, names, roles, alive: names.map(() => true), rules, mode,
     sheikh: mafia[Math.floor(rng() * mafia.length)],  // one of the Mafia, at random
-    rv: setup.legacy || sameAsLegacy(setup, mode, v.counts) ? 2 : 3,  // [Quin Q1] rv 3 only when a 1.3.x phone couldn't replay it
+    rv: all16 ? 4 : setup.legacy || sameAsLegacy(setup, mode, v.counts) ? 2 : 3,  // [Quin Q1] rv 3 only when a 1.3.x phone couldn't replay it
     phase: 'deal', day: 1, night: { mafia: {}, doctor: {}, detective: {}, sniper: {}, done: {}, endsAt: 0 },
     skipUsed: false, shotUsed: false, lastTarget: null, lastProt: {}, morning: null,
     timer: { running: false, left: rules.timer, at: 0 }, vote: null, verdict: null, winner: null,
     log: [], stats: { first: null, kills: [], outs: [], saves: [], caught: [], shots: [] },
   };
-  if (hasFramer(mode, names.length)) {  // 1.3.0: the Framer, another Mafia than the Sheikh, at random
+  if (hasFramer(mode, names.length, all16)) {  // 1.3.0: the Framer, another Mafia than the Sheikh, at random
     const others = mafia.filter(i => i !== state.sheikh);
     state.framer = others[Math.floor(rng() * others.length)];
   }
-  if (hasSilencer(mode, names.length)) {  // 1.4.0: the Silencer, another Mafia than the Sheikh and the Framer
+  if (hasSilencer(mode, names.length, all16)) {  // 1.4.0: the Silencer, another Mafia than the Sheikh and the Framer
     const others = mafia.filter(i => i !== state.sheikh && i !== state.framer);
     state.silencer = others[Math.floor(rng() * others.length)];
   }

@@ -30,7 +30,8 @@ List<int> alive(GameState s) => aliveSeats(s);
   var s = c.state!, now = 1000000, steps = 0;
   // [Quin Q1] rv 3 only for the new modes, or a count 1.3.x would not have dealt (so 1.3.x phones replay the rest)
   final old = validateSetup(names, Counts(m0, 1, m0 >= 2 ? 1 : 0), mode, bodyguard, rules, true);
-  final rv = mode == 'lovers' || mode == 'lonewolves' || old.error != null || old.counts.mafia != s.roles.where((x) => x == Role.mafia).length ? 3 : 2;
+  final all16 = mode == 'all'; // 1.6.0: All with every role (rv 4)
+  final rv = all16 ? 4 : mode == 'lovers' || mode == 'lonewolves' || old.error != null || old.counts.mafia != s.roles.where((x) => x == Role.mafia).length ? 3 : 2;
   final rec = startRecord(s);
 
   void check() {
@@ -48,7 +49,7 @@ List<int> alive(GameState s) => aliveSeats(s);
       if (w == Winner.mafia) expect(k == 0 && m >= al.length - m, isTrue);
       if (w == Winner.killer) expect(k == 1 && al.length <= 2 && m == 0, isTrue);
       if (w == Winner.draw) expect(al.isEmpty || (k == 1 && m == 1 && al.length == 2), isTrue);
-      if (w == Winner.lovers) expect(al.length == 2 && s.alive[L!.$1] && s.alive[L.$2] && (s.roles[L.$1] == Role.mafia) != (s.roles[L.$2] == Role.mafia), isTrue);
+      if (w == Winner.lovers) expect(al.length == 2 && s.alive[L!.$1] && s.alive[L.$2] && sideOf(s.roles[L.$1]) != sideOf(s.roles[L.$2]), isTrue);
     } else if (s.hunt != null) {
       expect(winnerOf(s) != Winner.citizens && !s.alive[s.hunt!.seat] && s.roles[s.hunt!.seat] == Role.hunter, isTrue, reason: 'a dead Hunter aims');
     } else {
@@ -56,7 +57,7 @@ List<int> alive(GameState s) => aliveSeats(s);
     }
     // 1.3.0
     expect(s.roles.contains(Role.sniper) && s.roles.contains(Role.hunter), isFalse, reason: 'never the Sniper and the Hunter');
-    if (s.framer != null) expect(s.roles[s.framer!] == Role.mafia && s.framer != s.sheikh && hasFramer(mode, n), isTrue);
+    if (s.framer != null) expect(s.roles[s.framer!] == Role.mafia && s.framer != s.sheikh && hasFramer(mode, n, all16), isTrue);
     for (var i = 0; i < n; i++) {
       final v = viewFor(s, i, now);
       if (s.phase != Phase.end && !(rules.ghost && !s.alive[i] && s.hunt?.seat != i)) expect(v.roles, isNull, reason: 'no roles before the end');
@@ -360,7 +361,7 @@ void main() {
     const none = Counts(1, 1, 0);
     expect(modeCounts('sniper', 6, none, false, null, true), const Counts(2, 1, 1, sniper: 1)); // 1.3 (legacy): fixed
     expect(modeCounts('jester', 8, none), const Counts(2, 1, 1, jester: 1));
-    expect(modeCounts('all', 12, none), const Counts(3, 1, 1, sniper: 1, jester: 1, bodyguard: 1)); // 1.1.0: + the Bodyguard
+    expect(modeCounts('all', 12, none, false, null, false, true), const Counts(3, 1, 1, sniper: 1, jester: 1, bodyguard: 1)); // 1.1.0: + the Bodyguard (1.6.0: the old All)
     expect(modeCounts('bodyguard', 8, none), const Counts(2, 1, 1, bodyguard: 1));
     expect(modeCounts('sniper', 8, none, true), const Counts(2, 1, 1, sniper: 1, bodyguard: 1));
     expect(modeCounts('classic', 8, none, true), const Counts(1, 1, 0));

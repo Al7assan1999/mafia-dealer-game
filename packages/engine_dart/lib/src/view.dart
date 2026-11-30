@@ -59,6 +59,7 @@ class View {
   Hunted? hunted;
   bool hasSilencer = false; // 1.4.0: the game has a Silencer (silenced is meaningful)
   int? silenced; // 1.4.0: who can't vote today (public, R8)
+  bool mafiaTonight = false; // 1.6.0: if nobody goes out today, the Mafia can win tonight (C2)
 
   // a seat's own part (null / defaults for the table)
   int? seat;
@@ -76,7 +77,7 @@ class View {
   List<({int seat, List<int> visitors})>? watch; // 1.3.0, the Watcher: every result so far, the last one last
   List<int>? huntOpts; // ph 'hunt': who he may shoot
   int? silencer; // 1.4.0: the Silencer's seat (Mafia only; may be this seat)
-  ({int seat, String side})? lover; // 1.4.0, a lover: the partner and their side ('mafia' | 'town', R4)
+  ({int seat, String side})? lover; // 1.4.0, a lover: the partner and their side ('mafia' | 'town', R4; 1.6.0: 'killer', E-B1)
 
   View._(this.deal, this.phase, this.day, this.roster, this.timerEnd, this.timerLeft, this.progress, this.board,
       this.voteId, this.result, this.winner, this.roles, this.recap);
@@ -89,6 +90,8 @@ View _publicView(GameState s, int now) {
     end = s.hunt!.endsAt;
   } else if (s.phase == Phase.night && s.night.endsAt != 0) {
     end = s.night.endsAt;
+  } else if (s.phase == Phase.vote && s.vote!.endsAt != null) {
+    end = s.vote!.endsAt; // 1.6.0: the vote timer
   } else if (s.phase == Phase.day) {
     if (s.timer.running) {
       end = s.timer.at + s.timer.left * 1000;
@@ -131,6 +134,7 @@ View _publicView(GameState s, int now) {
   )
     ..hasSilencer = s.silencer != null
     ..silenced = s.silencer != null ? s.silenced : null
+    ..mafiaTonight = mafiaCanWinTonight(s)
     ..mayors = s.roles.contains(Role.mayor) ? [...s.mayors] : null
     ..hasHunt = s.roles.contains(Role.hunter)
     ..hunt = s.hunt == null ? null : (seat: s.hunt!.seat)
@@ -171,7 +175,7 @@ View viewFor(GameState s, int? who, int now) {
   final l = s.lovers; // 1.4.0: each lover learns the other and their side, once Cupid's night is over (R4)
   if (l != null && (l.$1 == i || l.$2 == i)) {
     final o = l.$1 == i ? l.$2 : l.$1;
-    v.lover = (seat: o, side: s.roles[o] == Role.mafia ? 'mafia' : 'town');
+    v.lover = (seat: o, side: sideOf(s.roles[o]));
   }
   if (r == Role.watcher) {
     v.watch = [for (final e in s.log) if (e is NightLog) for (final (w, t, vs) in e.watch ?? const <(int, int, List<int>)>[]) if (w == i) (seat: t, visitors: vs)];

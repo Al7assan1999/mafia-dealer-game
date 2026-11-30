@@ -59,7 +59,7 @@ test('the decks: Lovers and Lone Wolves by size; the Silencer and the Framer; th
   const r = (m: Mode, n: number, legacy = false) => mafiaRange(m, n, OFF, legacy);
   assert.deepEqual(r('lovers', 9), { min: 2, max: 3, def: 3 }); assert.deepEqual(r('lonewolves', 11), { min: 3, max: 3, def: 3 });
   assert.deepEqual(r('sniper', 10), { min: 2, max: 3, def: 3 }, 'R10'); assert.deepEqual(r('jester', 6), { min: 1, max: 2, def: 2 });
-  assert.equal(r('sniper', 10, true), null, 'a 1.3 record: no range'); assert.equal(r('all', 12), null); assert.equal(r('classic', 9), null);
+  assert.equal(r('sniper', 10, true), null, 'a 1.3 record: no range'); assert.equal(r('all', 12, true), null, 'the old All: no range'); assert.equal(r('classic', 9), null);
   assert.equal(modeCounts('sniper', 10, { mafia: 2, doctor: 1, detective: 1 }, false, OFF).mafia, 2, 'the table\'s pick');
   assert.equal(modeCounts('sniper', 10, { mafia: 2, doctor: 1, detective: 1 }, false, OFF, true).mafia, 3, 'legacy: the old fixed count');
 });

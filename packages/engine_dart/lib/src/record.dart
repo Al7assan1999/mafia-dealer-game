@@ -23,7 +23,7 @@ class GameRecord {
   final int? sheikh; // 1.0.0; older records are Classic with no Sheikh (their own tie rule)
   final int? framer; // 1.3.0, Shadows (1.4.0: and Lone Wolves 13+)
   final int? silencer; // 1.4.0, Lone Wolves 11+
-  final int? rv; // 1.1.0 rules (GameState.rv), 3 = 1.4.0; older records replay by their own
+  final int? rv; // 1.1.0 rules (GameState.rv), 3 = 1.4.0, 4 = 1.6.0 All (every role); older records replay by their own
   final List<RecordedAction> actions;
   Winner? winner;
   List<Object?> log; // JSON, as the recorder saw it
@@ -93,7 +93,8 @@ Applied step(GameRecord rec, GameState s, Action a, Ctx ctx) {
   }
   // 1.1.0: rv only with a Sheikh; the Bodyguard only in a 1.1.0 game
   final rv = json['rv'];
-  if (json.containsKey('rv') && ((rv != 2 && rv != 3) || old)) return no('format');
+  if (json.containsKey('rv') && ((rv != 2 && rv != 3 && rv != 4) || old)) return no('format');
+  if (rv == 4 && mode != 'all') return no('format'); // 1.6.0: rv 4 is only the new All deck
   final pre = !json.containsKey('rv');
   if (pre && (count(Role.bodyguard) > 0 || mode == 'bodyguard')) return no('roles');
   // 1.3.0: the new roles and modes only in a 1.1.0+ game; the Framer only in Shadows, a Mafia other than the Sheikh
@@ -101,15 +102,15 @@ Applied step(GameRecord rec, GameState s, Action a, Ctx ctx) {
   if (fresh && pre) return no('roles');
   // 1.4.0: the Serial Killer, Cupid and their modes only in a 1.4.0 game (rv 3); the Silencer in Lone Wolves 11+
   final wave2 = count(Role.killer) + count(Role.cupid) > 0 || mode == 'lovers' || mode == 'lonewolves';
-  if (wave2 && rv != 3) return no('roles');
-  final m0 = mode is String ? mode : 'classic', n0 = roles.length;
+  if (wave2 && rv != 3 && rv != 4) return no('roles');
+  final m0 = mode is String ? mode : 'classic', n0 = roles.length, all16 = rv == 4;
   final framer = json['framer'], silencer = json['silencer'];
-  if (hasFramer(m0, n0)
+  if (hasFramer(m0, n0, all16)
       ? !(framer is int && framer >= 0 && framer < roles.length && roles[framer] == Role.mafia && framer != sheikh)
       : json.containsKey('framer')) {
     return no('roles');
   }
-  if (hasSilencer(m0, n0)
+  if (hasSilencer(m0, n0, all16)
       ? !(silencer is int && silencer >= 0 && silencer < roles.length && roles[silencer] == Role.mafia && silencer != sheikh && silencer != framer)
       : json.containsKey('silencer')) {
     return no('roles');
@@ -118,7 +119,7 @@ Applied step(GameRecord rec, GameState s, Action a, Ctx ctx) {
       bodyguard: count(Role.bodyguard));
   if (names0.any((x) => x is! String)) return no('setup: badName');
   final rules = recordRules(Map<String, Object?>.from(json['rules'] as Map));
-  final c = createGame(Setup(names0.cast<String>(), counts, rules, old ? 'classic' : mode as String, count(Role.bodyguard) > 0, rv != 3), () => 0, json['deal'] as int);
+  final c = createGame(Setup(names0.cast<String>(), counts, rules, old ? 'classic' : mode as String, count(Role.bodyguard) > 0, rv != 3 && !all16, !all16), () => 0, json['deal'] as int);
   if (c.error != null) return no('setup: ${c.error}');
   // the dealt roles must be a deck this setup could deal (same counts after the setup's own limits)
   // (a 1.0.0 "All roles" deck had a Citizen where 1.1.0 deals the Bodyguard)

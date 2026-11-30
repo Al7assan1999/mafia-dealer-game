@@ -1,5 +1,5 @@
 // What each seat may see (replaces the app's mpPriv), and the player of the game.
-import { aliveSeats, nightOptions, readsOf, timerLeft } from './game.ts';
+import { aliveSeats, mafiaCanWinTonight, nightOptions, readsOf, sideOf, timerLeft } from './game.ts';
 import type { GameState, Mode, NightOptions, Role, Stats, TallyLine, Winner } from './types.ts';
 
 /** The public result on screen in the morning / after a verdict. role only when the reveal rule is on. */
@@ -36,6 +36,7 @@ export interface PublicView {
   hunt?: { seat: number } | null;
   hunted?: { by: number; seat: number | null; role: Role | null; sheikh?: true; framer?: true; silencer?: true; hearts?: Shown[] } | null;
   silenced?: number | null;   // 1.4.0, games with the Silencer: who can't vote today (public, R8)
+  mafiaTonight?: true;        // 1.6.0: if nobody goes out today, the Mafia can win tonight (only when true; C2)
 }
 
 export type SeatView = PublicView & {
@@ -50,7 +51,7 @@ export type SeatView = PublicView & {
   watch?: { seat: number; visitors: number[] }[] | null;  // 1.3.0, the Watcher: every result so far, the last one last
   huntOpts?: number[] | null;                       // ph 'hunt': who he may shoot
   silencer?: number | null;                         // 1.4.0: the Silencer's seat (Mafia only; may be this seat)
-  lover?: { seat: number; side: 'mafia' | 'town' } | null;  // 1.4.0, a lover: the partner and their side (R4)
+  lover?: { seat: number; side: 'mafia' | 'town' | 'killer' } | null;  // 1.4.0, a lover: the partner and their side (R4); 1.6.0: 'killer' (E-B1)
   night: NightOptions | null;                       // ph 'night': what to pick
   voteOpts: { seat: number; disabled: boolean }[] | null;  // ph 'vote' ('no one' is always allowed)
 };
@@ -58,6 +59,7 @@ export type SeatView = PublicView & {
 function publicView(s: GameState, now: number): PublicView {
   const al = aliveSeats(s), R = s.rules;
   const timer = s.hunt?.endsAt ? { end: s.hunt.endsAt } : s.phase === 'night' && s.night.endsAt ? { end: s.night.endsAt }
+    : s.phase === 'vote' && s.vote!.endsAt ? { end: s.vote!.endsAt }  // 1.6.0: the vote timer
     : s.phase === 'day' ? (s.timer.running ? { end: s.timer.at + s.timer.left * 1000 } : { left: timerLeft(s, now) }) : null;
   const progress = s.phase === 'night' ? { done: al.filter(i => s.night.done[i]).length, total: al.length }
     : s.phase === 'vote' ? { done: al.filter(i => s.vote!.votes[i] !== undefined).length, total: al.length } : null;
@@ -86,6 +88,7 @@ function publicView(s: GameState, now: number): PublicView {
       ...(s.sheikh !== undefined ? { mode: s.mode ?? 'classic', sheikh: s.sheikh } : {}), ...(s.framer !== undefined ? { framer: s.framer } : {}),
       ...(s.silencer !== undefined ? { silencer: s.silencer } : {}) } : null,
     ...newRoles(s),
+    ...(mafiaCanWinTonight(s) ? { mafiaTonight: true as const } : {}),
   };
 }
 
@@ -137,7 +140,7 @@ export function viewFor(s: GameState, who: number | 'table', now: number): Publi
   if (s.silencer !== undefined && r === 'mafia') v.silencer = s.silencer;
   // 1.4.0: each lover learns the other and their side, once Cupid's night is over (R4)
   const L = s.lovers;
-  if (L && L.includes(i)) { const o = L[0] === i ? L[1] : L[0]; v.lover = { seat: o, side: s.roles[o] === 'mafia' ? 'mafia' : 'town' }; }
+  if (L && L.includes(i)) { const o = L[0] === i ? L[1] : L[0]; v.lover = { seat: o, side: sideOf(s.roles[o]) }; }
   if (s.phase === 'end') v.ph = 'end';
   else if (s.hunt?.seat === i) { v.ph = 'hunt'; v.huntOpts = aliveSeats(s).filter(j => j !== i); }  // 1.3.0: no ghost view before his shot (E-H8)
   else if (!s.alive[i]) {
