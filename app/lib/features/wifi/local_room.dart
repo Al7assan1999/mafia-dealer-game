@@ -72,7 +72,7 @@ class LocalRoom {
   final kicked = <String>[];
   int nextCn = 1, deal = 0, buzzMax = 3, rev = 0, cut = 0;
   String kick = 'lobby'; // S9-4: the host's kick rule (lobby only, as the old app's default, or any time)
-  Rules rules = defaultRules;
+  Rules rules = defaultRules.merge({'voteT': roomVoteT}); // [S23, Q10] the vote timer starts at 60 s
   int mafia = 1, detective = 0;
   Mode mode = 'classic'; // 1.0.0
   bool bodyguard = false; // 1.1.0: the Sniper and Jester modes' optional Bodyguard
@@ -109,7 +109,7 @@ class LocalRoom {
     final host = hostOf();
     return {
       'code': code, 'rules': rules.toJson(), 'counts': {'mafia': mafia, 'doctor': 1, 'detective': detective}, 'mode': mode, 'bodyguard': bodyguard, 'buzzMax': buzzMax, 'kick': kick,
-      'status': status, 'deal': deal, 'gameId': gameId, 'valid': valid,
+      'status': status, 'deal': deal, 'gameId': gameId, 'valid': valid, 'oldAll': false, // [S23] this phone's All has every role
       'members': [
         for (final m in _here)
           {
@@ -199,13 +199,15 @@ class LocalRoom {
     _commit(); // online dots and the host's controls may move
   }
 
-  /// Every few seconds: the night timer, and sockets silent for 30 s closed (the phone lost the Wi-Fi).
+  /// Every few seconds: the night timer, the vote timer, and sockets silent for 30 s closed (the phone lost the Wi-Fi).
   void tick() {
     var changed = false;
     final t = now();
     if (game?.phase == Phase.night && game!.night.endsAt != 0 && t >= game!.night.endsAt) changed = _play(const Action.skipPending()) == null;
     // [S20] the Hunter's aim uses the night timer: when it runs out, he holds fire
     if (game?.hunt case final h? when h.endsAt != 0 && t >= h.endsAt) changed = _play(const Action.skipPending()) == null;
+    // [S23, C1] the vote timer ran out: who hasn't voted abstains, and the vote is counted
+    if (game?.phase == Phase.vote && game!.vote?.endsAt != null && t >= game!.vote!.endsAt!) changed = _play(const Action.skipPending()) == null;
     for (final c in List.of(conns)) {
       if (t - (_seen[c] ?? 0) < staleMs) continue;
       conns.remove(c);
@@ -235,7 +237,9 @@ class LocalRoom {
       case 'setup':
         if (running) return err('started');
         try {
-          rules = defaultRules.merge(Map<String, Object?>.from(inp['rules'] as Map));
+          final rr = defaultRules.merge(Map<String, Object?>.from(inp['rules'] as Map));
+          if (!voteTimes.contains(rr.voteT)) return err('bad_request'); // [S23] only the offered lengths, as the server ([Quin Q8] nothing kept)
+          rules = rr;
           final cc = inp['counts'] as Map;
           mafia = (cc['mafia'] as int).clamp(1, 10);
           detective = (cc['detective'] as int).clamp(0, 1);
@@ -254,6 +258,8 @@ class LocalRoom {
         // [S20] Avenger and Shadows: every phone on 1.3.0 (an older one can't show a Hunter or a Mayor)
         if ((mode == 'avenger' || mode == 'shadows') && players.any((p) => (p.build ?? 0) < roles13Build)) return err('old_app');
         if ((mode == 'lovers' || mode == 'lonewolves') && players.any((p) => (p.build ?? 0) < roles14Build)) return err('old_app'); // [S21]
+        // [S23, E-B12] this phone's All has every role: every phone on 1.6.0
+        if (mode == 'all' && players.any((p) => (p.build ?? 0) < roles16Build)) return err('old_app');
         final r = createGame(Setup(_seatNames(players), Counts(mafia, 1, detective), rules, mode, bodyguard), _rng, deal + 1);
         if (r.error != null) return err(r.error!);
         deal++;
@@ -286,6 +292,8 @@ class LocalRoom {
         e = _play(Action.reveal(seat));
       case 'vote':
         if (g == null || seat < 0) return err('phase');
+        // [Quin Q7] the vote timer ran out before the next tick: close the vote first (the late vote doesn't count)
+        if (g.phase == Phase.vote && g.vote?.endsAt != null && now() >= g.vote!.endsAt!) { e = _play(const Action.skipPending()); break; }
         e = _play(Action.vote(seat, inp['choice'] ?? 'none', id: inp['id'] as int?));
       case 'startDay': if (g == null) return err('phase'); e = _play(const Action.startDay());
       case 'timer':

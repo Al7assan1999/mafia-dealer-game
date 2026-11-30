@@ -22,7 +22,8 @@ Future<OfflineGame> resumed(WidgetTester t, List<Role> roles, int sheikh, String
     {String lang = 'en'}) async {
   final names = [for (var i = 0; i < roles.length; i++) 'P${i + 1}'];
   int n(Role r) => roles.where((x) => x == r).length;
-  final c = createGame(Setup(names, Counts(n(M), 1, n(T)), defaultRules.merge({'reveal': true}), mode), seeded(1));
+  // [S23] these are 1.0.0-era All games (the Sniper and the Jester): saved before 1.6.0, they resume with the old deck
+  final c = createGame(Setup(names, Counts(n(M), 1, n(T)), defaultRules.merge({'reveal': true}), mode, false, false, mode == 'all'), seeded(1));
   expect(c.error, isNull);
   var s = c.state!
     ..roles = [...roles]

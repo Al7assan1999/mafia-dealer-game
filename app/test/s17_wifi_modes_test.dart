@@ -33,13 +33,14 @@ void main() {
     expect(r.game!.roles[r.game!.sheikh!], Role.mafia);
   });
 
-  test('every phone on 1.0.0: the mode deals its deck; the guest sees the Godfather; Resume hosting keeps the mode and the Godfather', () {
+  test('every phone on 1.6.0 (S23: All has every role): the mode deals its deck; the guest sees the Godfather; Resume hosting keeps the mode and the Godfather', () {
     final r = newRoom(), ps = [for (var i = 0; i < 9; i++) Phone('p$i')];
-    for (var i = 0; i < 9; i++) { expect(r.join(ps[i], id(i), build: modesBuild), isNull); }
+    for (var i = 0; i < 9; i++) { expect(r.join(ps[i], id(i), build: roles16Build), isNull); }
     send(r, ps[0], {'t': 'setup', 'rules': defaultRules.merge({'reveal': true}).toJson(), 'counts': {'mafia': 1, 'detective': 0}, 'buzzMax': 3, 'mode': 'all'});
     send(r, ps[0], {'t': 'deal'});
     final g = r.game!;
-    expect([Role.sniper, Role.jester].every(g.roles.contains), isTrue);
+    expect([Role.hunter, Role.jester, Role.bodyguard].every(g.roles.contains), isTrue);
+    expect(g.roles.contains(Role.sniper), isFalse, reason: 'the Hunter until 16');
     final m = [for (var i = 0; i < 9; i++) if (g.roles[i] == Role.mafia) i];
     expect(ps[m.first].view!['sheikh'], g.sheikh);
     // his ruling: on reveal the Godfather is named (the result says so to every phone)

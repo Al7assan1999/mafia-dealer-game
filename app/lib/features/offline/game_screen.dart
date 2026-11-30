@@ -215,7 +215,7 @@ class _GameScreenState extends State<GameScreen> {
       ],
       // [S21] a lover learns the other (name and side, R4) on their next turn
       if (v.lover case final lv?) Padding(padding: const EdgeInsets.only(top: 12), child: Text(
-          '${lv.side == 'mafia' ? l.loverMafia(_name(lv.seat)) : l.loverTown(_name(lv.seat))}${(lv.side == 'mafia') != (role == Role.mafia) ? ' · ${l.loverWin}' : ''}',
+          '${switch (lv.side) { 'mafia' => l.loverMafia(_name(lv.seat)), 'killer' => l.loverKiller(_name(lv.seat)), _ => l.loverTown(_name(lv.seat)) }}${lv.side != sideOf(role) ? ' · ${l.loverWin}' : ''}', // [S23] E-B1; P2 [Quin Q2] a couple of two sides
           key: const Key('loverNews'), style: TextStyle(color: roleColor(Role.cupid)))),
       // [S20, R3] pass-and-play: the Mayor reveals himself from his own turn, in the morning
       if (no.reveal) Material(type: MaterialType.transparency, child: SwitchListTile(key: const Key('revealTomorrow'), contentPadding: EdgeInsets.zero, value: _reveal,
@@ -262,7 +262,8 @@ class _GameScreenState extends State<GameScreen> {
 
   Widget _morning(L l) {
     if (!g.revealed) return _suspense(l, l.sunrise, C.day, Icons.wb_sunny_outlined);
-    final m = g.s.morning!, d = m.dead, sniper = g.s.roles.contains(Role.sniper), hunt = g.s.hunt;
+    // [S23, E-B14] with a Sniper or the Serial Killer a lone death may not be the Mafia's: never "the Mafia killed"
+    final m = g.s.morning!, d = m.dead, sniper = g.s.roles.contains(Role.sniper) || g.s.roles.contains(Role.killer), hunt = g.s.hunt;
     return Stage(card: true, foot: _foot(L.of(context)), color: d != null ? C.blood : C.day, bottom: [
       if (hunt != null) Btn(l.huntTake, key: const Key('huntTake'), icon: Icons.my_location, onTap: g.huntStart) // [S20] the dead Hunter first
       else Btn(l.startDay(g.s.day), key: const Key('startDay'), onTap: g.startDay),
@@ -294,6 +295,7 @@ class _GameScreenState extends State<GameScreen> {
       ..._hearts(l, m.hearts ?? const []),
       if (g.s.silenced case final sd?) Padding(padding: const EdgeInsets.only(top: 14), child: Text(l.silencedToday(_name(sd)), key: const Key('silencedToday'),
           textAlign: TextAlign.center, style: head.copyWith(fontSize: 18, color: C.gold))),
+      if (mafiaCanWinTonight(g.s)) Padding(padding: const EdgeInsets.only(top: 14), child: Text(l.mafiaTonight, key: const Key('mafiaTonight'), textAlign: TextAlign.center, style: head.copyWith(fontSize: 17, color: C.red2))), // [S23, C2]
     ]);
   }
 
@@ -372,6 +374,7 @@ class _GameScreenState extends State<GameScreen> {
       Text(l.secretBallotD, textAlign: TextAlign.center, style: TextStyle(color: C.dim, fontSize: 12)),
     ], children: [
       timer,
+      if (mafiaCanWinTonight(g.s)) Padding(padding: const EdgeInsets.only(top: 14), child: Text(l.mafiaTonight, key: const Key('mafiaTonight'), textAlign: TextAlign.center, style: head.copyWith(fontSize: 17, color: C.red2))), // [S23, C2]
       Sec(title: l.alivePlayers, child: Wrap(spacing: 8, runSpacing: 6, children: [
         for (var i = 0; i < g.n; i++)
           Chip(

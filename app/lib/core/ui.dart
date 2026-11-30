@@ -469,6 +469,10 @@ Color modeColor(Mode m) => switch (m) {
 bool newMode(Mode m) => m == 'avenger' || m == 'shadows';
 /// [S21] the modes only a 1.4.0 table can play (every seat on roles14Build)
 bool mode14(Mode m) => m == 'lovers' || m == 'lonewolves';
+/// [S23, E-B14] a mode where one night death may be the Sniper's or the Serial Killer's: the morning never says "the Mafia killed"
+/// ([Quin Q15] the new All has neither below 13; oldAll: the old All, with the Sniper at every size)
+bool soloKiller(Mode? m, int n, {bool oldAll = true}) =>
+    m == 'sniper' || m == 'shadows' || m == 'lonewolves' || (m == 'lovers' && n >= 17) || (m == 'all' && (oldAll || n >= 13));
 /// [S18, his ruling] the modes that may add the Bodyguard (a switch under the mode picker)
 bool bodyguardOptional(Mode m) => m == 'sniper' || m == 'jester';
 /// [S17 P1] the mode the setup marks as Suggested for this many players

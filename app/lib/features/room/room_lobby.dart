@@ -8,13 +8,18 @@ extension _LobbyViews on _RoomScreenState {
     final counts = Counts((room['counts'] as Map)['mafia'] as int, 1, (room['counts'] as Map)['detective'] as int);
     final mode = modes.contains(room['mode']) ? room['mode'] as String : 'classic'; // a server before 1.0.0 sends none
     final bg = room['bodyguard'] == true; // [S18] the Sniper and Jester modes' optional Bodyguard
-    final v = validateSetup([for (var i = 0; i < ms.length; i++) 'p$i'], counts, mode, bg, rules);
+    // [S23, Quin Q1] All as the room deals it: the old deck when its setup came from a phone before 1.6.0 (the server says;
+    // a Wi-Fi host before 1.6.0 says nothing, so its own build tells)
+    final hostV = ms.where((m) => m['host'] == true).firstOrNull?['v'];
+    final oldAll = room['oldAll'] == true || (room['oldAll'] == null && !(hostV is int && hostV >= roles16Build));
+    final v = validateSetup([for (var i = 0; i < ms.length; i++) 'p$i'], counts, mode, bg, rules, false, oldAll);
     // [S17-4, his ruling] a phone older than 1.0.0 can't be dealt in, Classic too (the server refuses the deal as well);
     // every phone counts, mine included, as on the server
     final old = ms.where((m) => !(m['v'] is int && (m['v'] as int) >= modesBuild)).toList();
     // [S20] Avenger and Shadows: every phone on 1.3.0 (the server refuses the deal too)
     final old13 = newMode(mode) ? ms.where((m) => !(m['v'] is int && (m['v'] as int) >= roles13Build)).toList()
-        : mode14(mode) ? ms.where((m) => !(m['v'] is int && (m['v'] as int) >= roles14Build)).toList() : const []; // [S21] Lovers, Lone Wolves: 1.4.0
+        : mode14(mode) ? ms.where((m) => !(m['v'] is int && (m['v'] as int) >= roles14Build)).toList() // [S21] Lovers, Lone Wolves: 1.4.0
+        : mode == 'all' && !oldAll ? ms.where((m) => !(m['v'] is int && (m['v'] as int) >= roles16Build)).toList() : const []; // [S23] my All: every role, 1.6.0
     void setup(Counts cc, Rules rr, [Mode? mm, bool? bb]) => c.send({'t': 'setup', 'rules': rr.toJson(), 'counts': {'mafia': cc.mafia, 'detective': cc.detective}, 'buzzMax': room['buzzMax'] ?? 3,
       if (room['kick'] != null) 'kick': room['kick'], 'mode': mm ?? mode, 'bodyguard': bb ?? bg});
     return Stage(center: false, bottom: [
@@ -72,8 +77,8 @@ extension _LobbyViews on _RoomScreenState {
       // [S20] a mode with a Mafia range starts at its default
       ModePicker(players: ms.length, mode: mode, onChanged: host ? (mm) => setup(Counts(mafiaRange(mm, ms.length, rules)?.def ?? counts.mafia, 1, counts.detective), rules, mm) : null,
           bodyguard: bg, onBodyguard: host ? (bb) => setup(counts, rules, null, bb) : null),
-      DeckEditor(players: ms.length, counts: v.counts, mode: mode, rules: rules, onChanged: host ? (cc) => setup(cc, rules) : null),
-      RulesEditor(rules: rules, onChanged: host ? (rr) => setup(counts, rr) : null),
+      DeckEditor(players: ms.length, counts: v.counts, mode: mode, rules: rules, oldAll: oldAll, onChanged: host ? (cc) => setup(cc, rules) : null),
+      RulesEditor(rules: rules, online: true, onChanged: host ? (rr) => setup(counts, rr) : null),
     ]);
   }
 

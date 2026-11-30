@@ -1413,7 +1413,7 @@
   "mClassic": "Mafia, Doctor and Detective: you pick how many",
   "mSniper": "Classic plus a Sniper with one bullet",
   "mJester": "Classic plus a Jester who wants to be voted out",
-  "mAll": "Every role: the Sniper, the Jester and the Bodyguard too",
+  "mAll": "Every role in play: no safe guesses",
   "modeFrom": "{n, plural, =1{From 1 player} other{From {n} players}}",
   "@modeFrom": {
     "placeholders": {
@@ -1734,7 +1734,7 @@
       "n": {}
     }
   },
-  "loverWin": "A mixed couple wins only as the last two alive",
+  "loverWin": "If you two are the last alive, you win together",
   "heartDied": "{n} died of a broken heart",
   "@heartDied": {
     "placeholders": {
@@ -1789,5 +1789,14 @@
   "@rankUp": {"placeholders": {"n": {"type": "int"}, "r": {"type": "int"}}},
   "rankDown": "Your rank: #{r} (down {n})",
   "@rankDown": {"placeholders": {"n": {"type": "int"}, "r": {"type": "int"}}},
-  "eNobodyAway": "Everyone is still connected. Give them a moment."
+  "eNobodyAway": "Everyone is still connected. Give them a moment.",
+  "loverKiller": "Your lover: {n} (the Serial Killer)",
+  "@loverKiller": {"placeholders": {"n": {}}},
+  "rVoteT": "Vote timer",
+  "rVoteTD": "When it runs out, anyone who hasn't voted abstains",
+  "cVoteT": "Vote {n}s",
+  "@cVoteT": {"placeholders": {"n": {"type": "int"}}},
+  "voteTimeLeft": "The vote ends in {s} s",
+  "@voteTimeLeft": {"placeholders": {"s": {"type": "int"}}},
+  "mafiaTonight": "If nobody goes out today, the Mafia can win tonight."
 }

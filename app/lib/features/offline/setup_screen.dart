@@ -217,8 +217,9 @@ class _ModePickerState extends State<ModePicker> {
 /// online lobby). Read-only without onChanged, and for the fixed modes (their deck comes from the player count).
 /// [S20, §8] Avenger and Shadows: the Mafia count inside the mode's range (the rules' lean can narrow it), said in words.
 class DeckEditor extends StatelessWidget {
-  const DeckEditor({super.key, required this.players, required this.counts, this.onChanged, this.mode = 'classic', this.rules});
+  const DeckEditor({super.key, required this.players, required this.counts, this.onChanged, this.mode = 'classic', this.rules, this.oldAll = false});
   final int players;
+  final bool oldAll; // [S23, Quin Q1] a lobby whose All deals the old deck (its setup came from a phone before 1.6.0)
   final Counts counts;
   final Mode mode;
   final Rules? rules;
@@ -227,7 +228,7 @@ class DeckEditor extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l = L.of(context), n = players, m = counts.mafia, d = counts.detective, classic = mode == 'classic', on = classic ? onChanged : null;
-    final range = mafiaRange(mode, n, rules), base = mafiaRange(mode, n), pickM = range != null && range.min < range.max ? onChanged : null;
+    final range = mafiaRange(mode, n, rules, false, oldAll), base = mafiaRange(mode, n, null, false, oldAll), pickM = range != null && range.min < range.max ? onChanged : null;
     final lean0 = lean(rules);
     void set(int mm, int dd) => on?.call(Counts(mm, 1, dd));
     final note = range != null && base != null && base.min < base.max && range.min == range.max
@@ -237,7 +238,7 @@ class DeckEditor extends StatelessWidget {
     return Sec(
       title: l.deck,
       child: Column(children: [
-        _count(l.mafia, [l.dMafia, m > 1 ? l.oneSheikh : l.sheikh, if (hasFramer(mode, n)) l.oneFramer, if (hasSilencer(mode, n)) l.oneSilencer].join(' · '), Role.mafia, m,
+        _count(l.mafia, [l.dMafia, m > 1 ? l.oneSheikh : l.sheikh, if (hasFramer(mode, n, !oldAll)) l.oneFramer, if (hasSilencer(mode, n, !oldAll)) l.oneSilencer].join(' · '), Role.mafia, m,
             on != null && m > 1 ? () => set(m - 1, m - 1 < 2 ? 0 : d) : pickM != null && m > range!.min ? () => pickM(Counts(m - 1, 1, d)) : null,
             on != null && deckOk(n, m + 1, d) ? () => set(m + 1, d) : pickM != null && m < range!.max ? () => pickM(Counts(m + 1, 1, d)) : null,
             steppers: classic || pickM != null),

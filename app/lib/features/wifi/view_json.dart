@@ -35,6 +35,7 @@ Map<String, Object?> viewJson(View v) {
       if (v.hunted!.sheikh) 'sheikh': true, if (v.hunted!.framer) 'framer': true, if (v.hunted!.silencer) 'silencer': true,
       if (v.hunted!.hearts != null) 'hearts': v.hunted!.hearts!.map(shown).toList()},
     if (v.hasSilencer) 'silenced': v.silenced, // [S21]
+    if (v.mafiaTonight) 'mafiaTonight': true, // [S23, C2] only when true, as the TypeScript view
     if (v.seat != null) ...{
       'seat': v.seat, 'role': v.role?.name, 'alive': v.alive, 'mates': v.mates, 'sheikh': v.sheikh,
       'check': v.check == null ? null : {'seat': v.check!.seat, 'mafia': v.check!.mafia},

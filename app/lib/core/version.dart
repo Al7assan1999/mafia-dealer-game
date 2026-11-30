@@ -10,10 +10,12 @@ const modesBuild = 100019; // 1.1.0 (S18): every table needs it
 const roles13Build = 100023;
 /// 1.4.0 (S21): Lovers and Lone Wolves (the Serial Killer, Cupid, the Silencer) need it on every seat (ROLES14_BUILD).
 const roles14Build = 100025;
+/// 1.6.0 (S23): All with every role needs it on every seat when a 1.6.0 phone hosts (ROLES16_BUILD).
+const roles16Build = 100027;
 
 /// The build a phone tells its room. Released builds are 100000 + the release run; anything lower is a local, test or
-/// CI build of this code, so it reports the newest gate it knows (1.4.0) rather than look like an old app.
-const roomBuild = appBuild >= 100000 ? appBuild : roles14Build;
+/// CI build of this code, so it reports the newest gate it knows (1.6.0) rather than look like an old app.
+const roomBuild = appBuild >= 100000 ? appBuild : roles16Build;
 
 /// Updates itself from GitHub Releases (S8-4). The Play build turns it off (--dart-define=SELF_UPDATE=false): Google Play
 /// doesn't allow an app to update itself.

@@ -99,7 +99,7 @@ void main() {
     expect(g.s.night.cupid[4], (5, 1));
     await resumed(t, LV8, 'lovers', [Action.nightWith(4, 6, pair: 7, hasPair: true), ...night({0: 5, 1: 5, 2: 2, 3: 0, 5: 0, 6: 0, 7: 0}),
       const Action.startDay(), const Action.decide('none'), const Action.nextNight()], 'nightPick', 6);
-    expect(find.text('Your lover: P8 (town side)'), findsOneWidget);
+    expect(find.text('Your lover: P8 (town side)'), findsOneWidget); // [S23, Quin Q2] the couple's rule only for two sides
   });
 
   testWidgets('pass-and-play: a broken heart in the morning; the Serial Killer\'s kill; who can\'t vote today', (t) async {

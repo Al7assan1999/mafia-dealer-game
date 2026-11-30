@@ -6,8 +6,9 @@ import 'package:mafia_dealer/l10n/app_localizations.dart';
 import 'package:mafia_engine/mafia_engine.dart';
 
 class RulesEditor extends StatefulWidget {
-  const RulesEditor({super.key, required this.rules, this.onChanged});
+  const RulesEditor({super.key, required this.rules, this.onChanged, this.online = false});
   final Rules rules;
+  final bool online; // [S23, Q11] online and Wi-Fi: the vote timer (pass-and-play votes aloud on one phone)
   final ValueChanged<Rules>? onChanged; // null: read only (a player in someone's lobby)
   @override
   State<RulesEditor> createState() => _RulesState();
@@ -24,7 +25,7 @@ class _RulesState extends State<RulesEditor> {
     final chips = [
       if (rules.skip) l.cSkip, if (rules.norep) l.cNorep, if (rules.decoy) l.cDecoy, if (rules.self) l.cSelf, if (rules.rep) l.cRep,
       if (rules.saverev) l.cSaverev, if (rules.reveal) l.cReveal, if (rules.skipVote) l.cSkipVote,
-      l.cTimer(l.minutes(rules.timer ~/ 60)), if (rules.nightT > 0) l.cNightT(rules.nightT), if (rules.ghost) l.cGhost,
+      l.cTimer(l.minutes(rules.timer ~/ 60)), if (rules.nightT > 0) l.cNightT(rules.nightT), if (widget.online && rules.voteT > 0) l.cVoteT(rules.voteT), if (rules.ghost) l.cGhost,
     ];
     return Padding(padding: const EdgeInsets.only(bottom: 14), child: Material(
       key: const Key('rulesCard'), color: C.card,
@@ -67,6 +68,8 @@ class _RulesState extends State<RulesEditor> {
           _pickRow(l.rTimer, null, [60, 120, 180, 240, 300, 420, 600], rules.timer, (s) => l.minutes(s ~/ 60), on == null ? null : (x) => rule('timer', x)),
           _group(l.gOnlineT, Icons.public),
           _pickRow(l.rNightT, l.rNightTD, nightTimes, rules.nightT, (s) => s == 0 ? l.off : l.seconds(s), on == null ? null : (x) => rule('nightT', x)),
+          // [S23, C1] no pause, no extra time: nobody can hold the game
+          if (widget.online) _pickRow(l.rVoteT, l.rVoteTD, voteTimes, rules.voteT, (s) => s == 0 ? l.off : l.seconds(s), on == null ? null : (x) => rule('voteT', x)),
           // [1.1.1 hotfix] the old app's Ghost view: out players see every role on their phone (online and Wi-Fi)
           _sw(l.rGhost, l.rGhostD, rules.ghost, on == null ? null : (x) => rule('ghost', x)),
         ])),

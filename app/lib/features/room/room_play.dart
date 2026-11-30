@@ -148,8 +148,8 @@ extension _PlayViews on _RoomScreenState {
   /// [S21] a lover's partner and side (R4), on their own screen
   Widget _lover(L l, Map<String, Object?> view, Role? role) => switch (view['lover']) {
         final Map lv => Padding(padding: const EdgeInsets.only(top: 12), child: Text(
-            '${lv['side'] == 'mafia' ? l.loverMafia(_name(lv['seat'] as int)) : l.loverTown(_name(lv['seat'] as int))}'
-            '${(lv['side'] == 'mafia') != (role == Role.mafia) ? ' · ${l.loverWin}' : ''}',
+            '${switch (lv['side']) { 'mafia' => l.loverMafia(_name(lv['seat'] as int)), 'killer' => l.loverKiller(_name(lv['seat'] as int)), _ => l.loverTown(_name(lv['seat'] as int)) }}'
+            '${lv['side'] != sideOf(role ?? Role.citizen) ? ' · ${l.loverWin}' : ''}', // [S23] E-B1; P2 [Quin Q2] only where it's true: a couple of two sides
             key: const Key('loverNews'), style: TextStyle(color: roleColor(Role.cupid)))),
         _ => const SizedBox.shrink(),
       };
@@ -230,12 +230,12 @@ extension _PlayViews on _RoomScreenState {
       ChecksList(checks: [for (final c in (view['checks'] as List? ?? const []).cast<Map>()) (name: _name(c['seat'] as int), mafia: c['mafia'] == true)]);
 
   Widget _waiting(L l, Map<String, Object?> view, String text, Color color) {
-    final check = view['check'] as Map?, secs = view['phase'] == 'night' ? _secondsLeft() : null;
+    final check = view['check'] as Map?, secs = view['phase'] == 'night' || view['phase'] == 'vote' ? _secondsLeft() : null;
     return Stage(card: true, foot: _foot(L.of(context)), color: color, bottom: _hostBar(l, view, const []), children: [
       Icon(Icons.lock_outline, color: C.mute, size: 48), const SizedBox(height: 14),
       Big(text),
       _progress(l, view),
-      if (secs != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(l.nightTimeLeft(secs), textAlign: TextAlign.center, style: TextStyle(color: C.red2))),
+      if (secs != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(view['phase'] == 'vote' ? l.voteTimeLeft(secs) : l.nightTimeLeft(secs), textAlign: TextAlign.center, style: TextStyle(color: C.red2))),
       if (check != null) Padding(padding: const EdgeInsets.only(top: 22), child: Sec(color: C.card2,
           child: Text(l.checkResult(_name(check['seat'] as int), check['mafia'] == true ? l.mafia : l.notMafia), key: const Key('checkResult'),
               textAlign: TextAlign.center, style: head.copyWith(fontSize: 22, color: check['mafia'] == true ? C.red2 : C.green))))
@@ -303,8 +303,9 @@ extension _PlayViews on _RoomScreenState {
       Tag(l.morningOf(view['day'] as int)),
       const SizedBox(height: 24),
       if (r['k'] == 'killed') ...[
-        // a mode with a Sniper never says who killed whom (the engine names the dead in seat order)
-        Text(r['also'] != null ? l.diedIs : c.room?['mode'] == 'sniper' || c.room?['mode'] == 'all' ? l.diedOne : l.victimIs,
+        // a mode with a Sniper never says who killed whom (the engine names the dead in seat order); [S23, E-B14] nor one
+        // with the Serial Killer: a lone death may not be the Mafia's
+        Text(r['also'] != null ? l.diedIs : soloKiller(c.room?['mode'] as String?, (view['roster'] as List).length, oldAll: c.room?['oldAll'] != false) ? l.diedOne : l.victimIs,
             textAlign: TextAlign.center, style: TextStyle(color: C.mute, fontSize: 16)),
         for (final x in [r, if (r['also'] case final Map a) a]) ...[
           Big(_name(x['seat'] as int), size: 42, color: C.red2),
@@ -321,6 +322,7 @@ extension _PlayViews on _RoomScreenState {
           textAlign: TextAlign.center, style: head.copyWith(fontSize: 18, color: C.gold))),
       ..._huntNews(l, view),
       ..._mayor(l, view),
+      if (view['mafiaTonight'] == true) Padding(padding: const EdgeInsets.only(top: 14), child: Text(l.mafiaTonight, key: const Key('mafiaTonight'), textAlign: TextAlign.center, style: head.copyWith(fontSize: 17, color: C.red2))), // [S23, C2]
       _lover(l, view, roleOf(view['role'])), // [Quin Q3] R4: the lovers learn their partner in the morning of day 1
       if (!c.isHost) Padding(padding: const EdgeInsets.only(top: 20), child: Text(l.waitHost, textAlign: TextAlign.center, style: TextStyle(color: C.dim))),
     ]);
@@ -341,6 +343,7 @@ extension _PlayViews on _RoomScreenState {
           ]),
         ],
       ])),
+      if (view['mafiaTonight'] == true) Padding(padding: const EdgeInsets.only(top: 14), child: Text(l.mafiaTonight, key: const Key('mafiaTonight'), textAlign: TextAlign.center, style: head.copyWith(fontSize: 17, color: C.red2))), // [S23, C2]
       _roster(l, view),
       _checks(view),
       ..._mayor(l, view),
@@ -367,6 +370,8 @@ extension _PlayViews on _RoomScreenState {
       ..._hostBar(l, view, const []),
     ], children: [
       Text(l.votePick, style: head.copyWith(fontSize: 26)),
+      // [S23, C1] the vote timer (no pause, no extra time)
+      if (_secondsLeft() case final s?) Padding(padding: const EdgeInsets.only(top: 6), child: Text(l.voteTimeLeft(s), key: const Key('voteClock'), style: TextStyle(color: C.red2))),
       const SizedBox(height: 14),
       for (final o in (view['voteOpts'] as List).cast<Map>()) if (o['seat'] != me) _option(_name(o['seat'] as int), o['seat'] as int),
       _option(l.noOne, 'none'),
