@@ -1,8 +1,8 @@
 // One Durable Object per online room code. It runs the lobby and the game with the shared engine (the server is the
 // judge), sends each phone only its own view, keeps the room chat, and deletes everything when the room ends.
 import { DurableObject } from 'cloudflare:workers';
-import { createGame, DEFAULT_RULES, nameKey, startRecord, step, viewFor, type Action, type Counts, type GameEvent, type GameRecord, type GameState, type Mode, type Rules } from '@mafia/engine';
-import { MODES14, MODES_BUILD, NEW_MODES, ROLES13_BUILD, ROLES14_BUILD, RoomIn, SUBPROTOCOL, type Avatar, type ChatMsg, type RoomInfo, type RoomOut } from '@mafia/protocol';
+import { createGame, DEFAULT_RULES, nameKey, ROOM_VOTE_T, startRecord, step, viewFor, type Action, type Counts, type GameEvent, type GameRecord, type GameState, type Mode, type Rules } from '@mafia/engine';
+import { MODES14, MODES_BUILD, NEW_MODES, ROLES13_BUILD, ROLES14_BUILD, ROLES16_BUILD, RoomIn, SUBPROTOCOL, type Avatar, type ChatMsg, type RoomInfo, type RoomOut } from '@mafia/protocol';
 import { canSee, edit, newChat, react, send, type ChatResult, type ChatState, type Who } from './chat.ts';
 import { setRoom } from './hub.ts';
 import { fcmSender } from './push.ts';
@@ -97,11 +97,17 @@ export class Room extends DurableObject<Env> {
     return here.find(m => this.online(m.uid, except))?.uid ?? st.hostUid;
   }
 
+  /** 1.6.0: the build that sent the setup (else the host's) is before 1.6.0: All deals the old deck. [Quin Q1] the lobby shows it too. */
+  private oldAll(st: RoomState) {
+    const by = st.setupV ?? st.members.find(x => !x.left && x.uid === this.hostOf(st))?.v;
+    return !(by && by >= ROLES16_BUILD);
+  }
+
   private info(st: RoomState, except?: WebSocket): RoomInfo {
     const host = this.hostOf(st, except);
     return {
       code: st.code, rules: st.rules, counts: st.counts, mode: st.mode ?? 'classic', bodyguard: !!st.bodyguard, buzzMax: st.buzzMax, kick: st.kick ?? 'lobby', status: statusOf(st), deal: st.deal,
-      gameId: st.gameId, valid: st.valid,
+      gameId: st.gameId, valid: st.valid, oldAll: this.oldAll(st),
       members: st.members.filter(m => !m.left).map(m => ({
         uid: m.uid, cn: m.cn, display: m.display, handle: m.handle, avatar: m.avatar, online: this.online(m.uid, except), v: m.v ?? null,
         host: m.uid === host, ready: st.ready.includes(m.uid), muted: st.buzzMax > 0 && m.buzz >= st.buzzMax,
@@ -133,6 +139,7 @@ export class Room extends DurableObject<Env> {
     const at: number[] = [];
     if (st.game?.phase === 'night' && st.game.night.endsAt) at.push(st.game.night.endsAt);
     if (st.game?.hunt?.endsAt) at.push(st.game.hunt.endsAt);  // 1.3.0: the Hunter's aim uses the night timer
+    if (st.game?.phase === 'vote' && st.game.vote?.endsAt) at.push(st.game.vote.endsAt);  // 1.6.0: the vote timer
     // [S22, D1] only what needs a clock: the timers above, and closing a room nobody uses (12 h). Silent sockets are
     // found when a message comes in, so the room sleeps between actions. [Quin Q1] with a phone still connected after
     // 12 h of nothing, look again in 12 h: never a wake-up in the past (it would fire again at once, for ever)
@@ -251,7 +258,7 @@ export class Room extends DurableObject<Env> {
     if (!st) {
       const row = await this.env.DB.prepare('SELECT host_id FROM rooms WHERE code = ? AND closed_at IS NULL').bind(code).first<{ host_id: string }>();
       if (!row) return refuse('no_room');
-      st = { code, hostUid: row.host_id, members: [], kicked: [], nextCn: 1, rules: { ...DEFAULT_RULES }, counts: { mafia: 1, doctor: 1, detective: 0 },
+      st = { code, hostUid: row.host_id, members: [], kicked: [], nextCn: 1, rules: { ...DEFAULT_RULES, voteT: ROOM_VOTE_T }, counts: { mafia: 1, doctor: 1, detective: 0 },
         buzzMax: 3, deal: 0, game: null, seats: [], ready: [], gameId: null, valid: null, lastActive: Date.now(),
         rev: 0, past: [], cut: 0, lastIn: {}, rec: null, blocks: {} };
     }
@@ -294,7 +301,7 @@ export class Room extends DurableObject<Env> {
   }
   async webSocketError(ws: WebSocket) { await this.webSocketClose(ws, 1011); }
 
-  /** The night timer ran out (unfinished turns are skipped), a phone went silent, or the room sat empty for 12 hours. */
+  /** The night timer ran out (unfinished turns are skipped), 1.6.0: the vote timer ran out, or the room sat empty for 12 hours. */
   alarm() { return this.serial(() => this.tick()); }
   private async tick() {
     const st = await this.load(); if (!st) return;
@@ -302,6 +309,8 @@ export class Room extends DurableObject<Env> {
     let changed = false;
     if (st.game?.phase === 'night' && st.game.night.endsAt && now >= st.game.night.endsAt) changed = !this.play(st, { t: 'skipPending' });
     else if (st.game?.hunt?.endsAt && now >= st.game.hunt.endsAt) changed = !this.play(st, { t: 'skipPending' });  // he holds fire
+    // 1.6.0: the vote timer ran out: who hasn't voted abstains, and the vote is counted
+    else if (st.game?.phase === 'vote' && st.game.vote?.endsAt && now >= st.game.vote.endsAt) changed = !this.play(st, { t: 'skipPending' });
     if (this.sweep()) changed = true;
     if (!this.sockets().length && now >= st.lastActive + IDLE_MS) return this.close(st, 'closed');
     if (changed) await this.commit(st, before); else await this.schedule(st);
@@ -357,7 +366,10 @@ export class Room extends DurableObject<Env> {
         // an older host's screen shows (and its setup sends for Classic) the old fixed deck, so it gets that deck (rv 2)
         // [Quin Q6] the build that chose the count, not whoever holds the controls now (the host may have changed)
         const by = st.setupV ?? players.find(x => x.uid === this.hostOf(st))?.v, legacy = !(by && by >= ROLES14_BUILD);
-        const r = createGame({ names: seatNames(players), counts: st.counts, rules: st.rules, mode, bodyguard: !!st.bodyguard, legacy }, rng, st.deal + 1);
+        // 1.6.0 (E-B12, E-B13): a 1.6.0 host's All has every role and needs 1.6.0 on every seat; an older host's is the old deck
+        const oldAll = this.oldAll(st);
+        if (mode === 'all' && !oldAll && players.some(x => !(x.v && x.v >= ROLES16_BUILD))) return err('old_app');
+        const r = createGame({ names: seatNames(players), counts: st.counts, rules: st.rules, mode, bodyguard: !!st.bodyguard, legacy, oldAll }, rng, st.deal + 1);
         if (!r.ok) return err(r.error);
         st.deal++; st.game = r.state; st.seats = players.map(x => x.uid); st.ready = []; st.gameId = null; st.valid = null;
         st.rec = startRecord(r.state); st.lastIn = {};
@@ -375,7 +387,11 @@ export class Room extends DurableObject<Env> {
           ...(inp.silence !== undefined ? { silence: inp.silence } : {}), ...(inp.pair !== undefined ? { pair: inp.pair } : {}) }); break;  // [Quin Q11] Dart's order
       case 'hunt': if (!g || seat < 0) return err('phase'); e = this.play(st, { t: 'hunt', seat, choice: inp.choice }); break;  // 1.3.0
       case 'reveal': if (!g || seat < 0) return err('phase'); e = this.play(st, { t: 'reveal', seat }); break;              // 1.3.0
-      case 'vote': if (!g || seat < 0) return err('phase'); e = this.play(st, { t: 'vote', seat, choice: inp.choice, id: inp.id }); break;
+      case 'vote':
+        if (!g || seat < 0) return err('phase');
+        // [Quin Q7] the vote timer ran out before the alarm fired: close the vote first (the late vote doesn't count)
+        if (g.phase === 'vote' && g.vote?.endsAt && Date.now() >= g.vote.endsAt) { e = this.play(st, { t: 'skipPending' }); break; }
+        e = this.play(st, { t: 'vote', seat, choice: inp.choice, id: inp.id }); break;
       case 'startDay': if (!g) return err('phase'); e = this.play(st, { t: 'startDay' }); break;
       case 'timer':
         if (!g) return err('phase');

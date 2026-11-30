@@ -18,6 +18,10 @@ export const NEW_MODES = ['avenger', 'shadows'];
  *  Lovers and Lone Wolves deal only when every seat is on it. */
 export const ROLES14_BUILD = 100025;
 export const MODES14 = ['lovers', 'lonewolves'];
+/** 1.6.0 (release run 27): the first build that knows All with every role (the Framer, the Silencer, Cupid and the
+ *  Serial Killer in one game, rv 4). A 1.6.0 host's All deals only when every seat is on it; an older host's All is
+ *  the old deck, which every phone knows (docs/sprint-23-prd.md E-B12, E-B13). */
+export const ROLES16_BUILD = 100027;
 export const ModeIn = z.enum(['classic', 'sniper', 'jester', 'bodyguard', 'all', 'avenger', 'shadows', 'lovers', 'lonewolves']);
 
 const seat = z.number().int().min(0).max(19);
@@ -28,6 +32,7 @@ export const RulesIn = z.object({
   reveal: z.boolean(), timer: z.number().int().min(30).max(900), nightT: z.union([z.literal(0), z.literal(30), z.literal(45), z.literal(60), z.literal(90), z.literal(120), z.literal(180)]),
   ghost: z.boolean(), skipVote: z.boolean(),
   tieSkip: z.literal(true).optional(),  // always on for new games; phones may send it, never switch it off
+  voteT: z.union([z.literal(0), z.literal(30), z.literal(60), z.literal(90), z.literal(120)]).optional(),  // 1.6.0: the vote timer (an older phone sends none: off)
 }).strict();
 
 /** Everything a phone may send to its room. Seats come from the session, never from the message. */
@@ -70,6 +75,7 @@ export type RoomIn = z.infer<typeof RoomIn>;
 export interface RoomMember { uid: string; cn: number; display: string; handle: string | null; avatar: Avatar; online: boolean; host: boolean; ready: boolean; muted: boolean; seat: number | null; v: number | null }  // v: app build
 export interface RoomInfo {
   code: string; members: RoomMember[]; rules: Rules; counts: Counts; mode: Mode; bodyguard: boolean; buzzMax: number; kick: 'lobby' | 'any';
+  oldAll?: boolean;  // 1.6.0 [Quin Q1]: All here deals the old deck (the setup came from a phone before 1.6.0)
   status: 'lobby' | 'game'; deal: number; gameId: string | null; valid: boolean | null;
 }
 export interface ChatMsg { id: number; from: number; to: number; text: string; at: number; reply?: number; mentions?: number[]; rx?: Record<number, number[]>; edited?: true; outOnly?: true }
