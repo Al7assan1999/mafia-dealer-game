@@ -45,7 +45,9 @@ files are copied from there only when a phase needs them.
 - **Work runs in sprints as three visible personas, every sprint until the end** (his rule, restated 2026-11-22 after
   I drifted): [BA] audits as a player from screenshots of the real screens, writes the PRD, stops for his sign-off →
   [Developer] → [QA] adversarial tests plus a hands-on UX pass → [BA] acceptance review → Sprint Release Report.
-  Read `docs/team-workflow.md` before every sprint.
+  Read `docs/team-workflow.md` before every sprint. Since 2026-11-25 the team has five named personas (Ben BA,
+  Brad market, David dev, Quin QA as a fresh-context subagent, Danial release gate), run by `/sprint` and
+  `/team-meeting`; decisions from then on go to `docs/decisions.md`.
 
 ## Decisions (2026-11-23)
 - **Engine oddities:** a dead Detective still sees their last result (kept). **Any tie means skip:** a tied Mafia vote

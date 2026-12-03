@@ -1327,6 +1327,7 @@
   "sMore": "More",
   "sTheme": "Theme",
   "sVersionT": "Version",
+  "sPrivacy": "Privacy policy",
   "bestNow": "Best player: {n}",
   "@bestNow": {
     "placeholders": {

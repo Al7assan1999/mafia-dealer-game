@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:mafia_dealer/features/feedback/feedback_screen.dart';
 import 'package:mafia_dealer/core/prefs.dart';
 import 'package:mafia_dealer/core/push.dart';
@@ -11,6 +12,8 @@ import 'package:mafia_dealer/features/intro/intro_screen.dart';
 import 'package:mafia_dealer/features/update/updater.dart';
 import 'package:mafia_dealer/state/account.dart';
 import 'package:mafia_dealer/l10n/app_localizations.dart';
+
+const privacyUrl = 'https://github.com/Al7assan1999/mafia-dealer-game/blob/main/docs/privacy-policy.md';
 
 class SettingsSheet extends StatefulWidget {
   const SettingsSheet({super.key, required this.prefs, this.updater, this.account});
@@ -114,6 +117,10 @@ class _SettingsState extends State<SettingsSheet> {
                         setState(() => _checked = ok ? l.sUpToDate : l.sCheckFailed);
                       }),
                 ],
+                _line,
+                // Play policy: the privacy policy is linked inside the app as well as on the store listing
+                OptRow(l.sPrivacy, key: const Key('privacy'), trailing: Icon(Icons.open_in_new, color: C.mute, size: 18),
+                    onTap: () => const MethodChannel('mafia/keep').invokeMethod('openUrl', {'url': privacyUrl}).catchError((_) => null)),
                 _line,
                 // S13-5: a long press shows what the app keeps on the phone (to find out what a big "Data" is)
                 OptRow(l.sVersionT, onLongPress: updater == null ? null : () => _storage(context),

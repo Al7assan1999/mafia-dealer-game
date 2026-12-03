@@ -11,6 +11,10 @@ on:
         description: "What's new: points separated by ;"
         required: true
         type: string
+      play_only:
+        description: "Only build the Play bundle: no GitHub release, no server record, no push"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -21,6 +25,7 @@ jobs:
     env:
       ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
       GOOGLE_SERVER_CLIENT_ID: ${{ vars.GOOGLE_SERVER_CLIENT_ID }}
+      PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}  # read by the last step's `if`
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -50,7 +55,28 @@ jobs:
           flutter build apk --release --split-per-abi --build-name=${{ steps.v.outputs.version }} --build-number=${{ steps.v.outputs.build }} \
             --dart-define=VERSION=${{ steps.v.outputs.version }} --dart-define=BUILD=${{ steps.v.outputs.build }} \
             --dart-define=GOOGLE_SERVER_CLIENT_ID="$GOOGLE_SERVER_CLIENT_ID"
+      # Google Play gets an app bundle, signed with the same upload key; Play re-signs it with the app signing key
+      # (docs/play-setup.md). SELF_UPDATE=false: a Play install updates through Play, never from GitHub.
+      # Version code +5000: --split-per-abi gave the APKs 1000..4000 + build, and Play only updates a phone to a higher
+      # code. BUILD (what the app and server compare) stays the same.
+      - name: Play bundle (AAB)
+        working-directory: app
+        run: |
+          # Play forbids apps that install their own updates: drop the self-updater's permission from this build only
+          # (the APKs above keep it). Fails loudly if the line ever moves, so it can't silently ship.
+          m=android/app/src/main/AndroidManifest.xml; grep -q 'REQUEST_INSTALL_PACKAGES' "$m"
+          sed -i '/REQUEST_INSTALL_PACKAGES/d' "$m"; ! grep -q 'REQUEST_INSTALL_PACKAGES' "$m"
+          flutter build appbundle --release --build-name=${{ steps.v.outputs.version }} --build-number=$((${{ steps.v.outputs.build }} + 5000)) \
+            --dart-define=VERSION=${{ steps.v.outputs.version }} --dart-define=BUILD=${{ steps.v.outputs.build }} \
+            --dart-define=GOOGLE_SERVER_CLIENT_ID="$GOOGLE_SERVER_CLIENT_ID" --dart-define=SELF_UPDATE=false
+          cp build/app/outputs/bundle/release/app-release.aab "$RUNNER_TEMP/MafiaDealer-${{ steps.v.outputs.version }}-b${{ steps.v.outputs.build }}.aab"
+      # An artifact, not a release asset: the app's update check reads the release assets and wants APKs only.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: play-aab-${{ steps.v.outputs.version }}-b${{ steps.v.outputs.build }}
+          path: ${{ runner.temp }}/MafiaDealer-*.aab
       - name: GitHub Release
+        if: ${{ !inputs.play_only }}
         env:
           GH_TOKEN: ${{ github.token }}
           NOTES: ${{ inputs.notes }}
@@ -63,6 +89,7 @@ jobs:
           gh release create "v$v-b$b" "$RUNNER_TEMP/MafiaDealer-PartyGame-$v-b$b-arm64-v8a.apk" --title "Mafia Dealer $v (build $b)" --notes-file "$RUNNER_TEMP/notes.md"
           gh release upload "v$v-b$b" "$RUNNER_TEMP/MafiaDealer-PartyGame-$v-b$b-armeabi-v7a.apk" "$RUNNER_TEMP/MafiaDealer-PartyGame-$v-b$b-x86_64.apk"
       - name: Tell the server (the app's update check asks it, not GitHub)
+        if: ${{ !inputs.play_only }}
         env:
           GH_TOKEN: ${{ github.token }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -77,8 +104,22 @@ jobs:
           printf "INSERT OR REPLACE INTO settings (key, value, updated_at) VALUES ('latest_release', '%s', %s);" "$(sed "s/'/''/g" "$RUNNER_TEMP/latest.json")" "$(date +%s000)" > "$RUNNER_TEMP/latest.sql"
           npx wrangler d1 execute DB --remote --file "$RUNNER_TEMP/latest.sql"
       - name: Push "new version" to every phone
+        if: ${{ !inputs.play_only }}
         env:
           FCM_SERVICE_ACCOUNT: ${{ secrets.FCM_SERVICE_ACCOUNT }}
         run: |
           if [ -z "$FCM_SERVICE_ACCOUNT" ]; then echo "No FCM_SERVICE_ACCOUNT: no push"; exit 0; fi
           node scripts/push-release.mjs "${{ steps.v.outputs.version }}"
+      # Last, so a Play hiccup never stops the GitHub release, the server's update record or the push above.
+      # Closed testing (Alpha) track; skipped while PLAY_SERVICE_ACCOUNT_JSON is empty. Play refuses API uploads until
+      # the first bundle was uploaded by hand in Play Console (docs/play-setup.md).
+      - name: Google Play, closed testing
+        if: env.PLAY_SERVICE_ACCOUNT_JSON != ''
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: com.mafiadealer.game
+          releaseFiles: ${{ runner.temp }}/MafiaDealer-*.aab
+          releaseName: ${{ steps.v.outputs.version }} (${{ steps.v.outputs.build }})
+          track: alpha
+          status: completed

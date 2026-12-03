@@ -206,3 +206,5 @@ outcome (agreed / his ruling / waiting), one line of why. Decisions before 2026-
   Silencer also earn the Mafia's points; the Godfather no "alive"; a check on the Serial Killer or the Jester −2; the
   Framer's +6 whether or not the framed player was checked; a revealed Mayor's vote counts 2 toward the Jester's).
   Q25: the role values are looked at again after each season, from its own results, and change only with his word.
+- 2026-12-03, team models: every team member runs on Sonnet 5.5, never Opus (his ruling). Why: two 50-minute Opus
+  prompts each used a whole 5-hour limit and 13-15% of the week.
