@@ -191,3 +191,18 @@ outcome (agreed / his ruling / waiting), one line of why. Decisions before 2026-
   couple of two sides (the Serial Killer his own side), as before 1.6.0: a Jester + town couple doesn't win together
   (E-B5), so promising it was false. The "Mafia can win tonight" line also stays off with any Sniper alive and with Cupid
   in the deck until a broken heart (Quin Q3, Q13): both were secret. Open for him: Q16, All as the Suggested mode from 9.
+- **2026-12-01 · Sprint 24 PRD signed off (Q1–Q20 as suggested).** A points rating from his spec of 2026-12-01, with:
+  boards for all nine modes plus "All modes"; Sniper +22/−15, Watcher +20/−15; results as the game plays them (the
+  Serial Killer's win, the Mayor's rule); a draw 0 and no MVP; a Lovers win for both lovers; a removal or a phone gone
+  2 minutes is a leave; **the role values priced from our own win rates so an average player breaks even (P2, keeps
+  T1), shown to him before the build**; one MVP rule everywhere (his §9 replaces T7); Wi-Fi not ranked; 10 games to
+  appear; the season replaces "Last 30 days" and shows by default; no floor; one rounding rule (half away from zero);
+  old phones see the rating as their rate; the points on the end screen; a full monthly reset; rewards later; one
+  sprint, built on Opus.
+- **2026-12-03 · Sprint 24, his rulings Q21–Q25 (as suggested).** Q21: 1.6.x phones keep the old win-rate board until they
+  update (a rating there would read "121400%"). Q22: the bell's titles follow the points rating: "Best player" is the top
+  of the board, "Best Mafia / Detective / Doctor" the best player of that role; "Killed first" stays as it was. Q23:
+  seasons change at midnight Gulf time (UTC+3), not UTC. Q24: the performance rules Ben filled in stay (the Framer and the
+  Silencer also earn the Mafia's points; the Godfather no "alive"; a check on the Serial Killer or the Jester −2; the
+  Framer's +6 whether or not the framed player was checked; a revealed Mayor's vote counts 2 toward the Jester's).
+  Q25: the role values are looked at again after each season, from its own results, and change only with his word.
