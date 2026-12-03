@@ -107,12 +107,16 @@ class Updater extends ChangeNotifier {
   set push(PushService? p) { _push = p; _topic(); }
   String? _lang;
   Future<void> _topic() async {
-    if (!selfUpdate || _push == null) return;
+    if (_push == null) return;
+    // The Play build gets its updates from Google Play: a phone that moved over from the GitHub APK may still follow
+    // these topics, and would hear "new version" before Play has it. Leave both.
+    if (!selfUpdate || playBuild) { for (final t in ['updates_en', 'updates_ar']) { await _push!.topic(t, false); } return; }
     final lang = prefs.lang;
     for (final t in ['updates_en', 'updates_ar']) { await _push!.topic(t, t == 'updates_$lang'); }
     _lang = lang;
   }
 
+  bool playBuild = false; // tests: act as the Play build
   String? abi; // tests set the phone's processor
   int build = appBuild; // tests set this build's number (0 in tests: no --dart-define=BUILD)
 

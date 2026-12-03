@@ -86,10 +86,21 @@ Package `com.mafiadealer.game` · Play app "Mafia Dealer" (Game, Free) · Play d
         test `app/test/play_privacy_test.dart`.
       - After the first upload Play asks about `FOREGROUND_SERVICE_CONNECTED_DEVICE` (Wi‑Fi hosting): describe it
         and add a short video.
+- [x] **Foreground service declaration** (Wi‑Fi hosting) done, with the video on his Drive (keep it shared).
 - [ ] **Closed test with 12+ testers for 14 days in a row** before production can be requested (personal account
-      rule). Start it as soon as the first bundle is built.
-      - Done 2026-12-02: track "Closed testing - Alpha" uses the email list "Closed test friends" (17 testers; the
-        addresses live only in Play Console, never in this public repo).
-      - Still to do: a release on that track, sent for review. The opt-in link appears on the Testers tab once it is
-        published; send it to the testers, and each must opt in and keep the app installed for the 14 days.
+      rule). Status 2026-12-03:
+      - Closed testing - Alpha is Active with release 1.7.0 (100029, code 105029), approved and published
+        (submissions 1 and 2). It was uploaded by hand: release run #29 (`play_only`) is red only because the Play
+        step was refused while the app was a draft. Do not re-run it.
+      - Internal test: updating over the GitHub install worked on his phone.
+      - Testers: lists "Closed test friends" (17, includes him) and "me"; the addresses live only in Play Console.
+        The dashboard now shows "12 testers opted in" as done; only "run for 14 days" is left, then **Apply for
+        production**. Do not pause the track or remove testers meanwhile.
+      - Opt-in link: https://play.google.com/apps/testing/com.mafiadealer.game
+- [ ] The automatic upload to the closed track is not proven yet (first normal Release run after this). If it fails,
+      download the `play-aab` artifact and upload it by hand.
+- Play build (next small release): Home's footer has no "Check for updates", and the app leaves the `updates_en` /
+  `updates_ar` topics on start (a phone that moved over from the GitHub APK would otherwise hear "new version"
+  before Play has it). Tests: `app/test/s25_play_test.dart`.
+- Wi‑Fi hosting shows the Wi‑Fi / hotspot address first and never a VPN's (`rankAddresses` in `lan.dart`).
 - [x] Delete the three unused `play-publisher` keys from 2026-12-01, done 2026-12-02.

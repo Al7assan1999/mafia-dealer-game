@@ -9,8 +9,10 @@ import 'package:mafia_dealer/features/update/whats_new.dart';
 import 'package:mafia_dealer/l10n/app_localizations.dart';
 
 class HomeFooter extends StatelessWidget {
-  const HomeFooter({super.key, required this.updater});
+  const HomeFooter({super.key, required this.updater, this.canCheck = selfUpdate});
   final Updater updater;
+  /// The Play build can't update itself (Google Play does), so it has no "Check for updates" (tests pass false).
+  final bool canCheck;
 
   Future<void> _check(BuildContext context) async {
     final l = L.of(context);
@@ -28,8 +30,10 @@ class HomeFooter extends StatelessWidget {
     final l = L.of(context), dim = TextStyle(color: C.dim, fontSize: 12);
     return Padding(padding: const EdgeInsets.only(top: 22), child: Wrap(alignment: WrapAlignment.center, crossAxisAlignment: WrapCrossAlignment.center, children: [
       Text('v$appVersion', key: const Key('homeVersion'), style: dim),
-      Text('  ·  ', style: dim),
-      InkWell(key: const Key('homeCheck'), onTap: () => _check(context), child: Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Text(l.sCheck, style: dim))),
+      if (canCheck) ...[
+        Text('  ·  ', style: dim),
+        InkWell(key: const Key('homeCheck'), onTap: () => _check(context), child: Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Text(l.sCheck, style: dim))),
+      ],
       Text('  ·  ', style: dim),
       InkWell(key: const Key('whatsNew'), onTap: () => _whatsNew(context),
           child: Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Text(l.whatsNew, style: TextStyle(color: C.gold, fontSize: 12, fontWeight: FontWeight.w700)))),

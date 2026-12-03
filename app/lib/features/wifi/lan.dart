@@ -74,12 +74,23 @@ class FoundRoom {
   final int players;
 }
 
-/// This phone's local addresses (private IPv4 only: Wi-Fi, hotspot).
+/// Android's interface names: a VPN (tun0, wg0, ppp0...) has a private address too (Proton's is 10.2.0.2), but players
+/// can't join through it.
+bool isVpnInterface(String name) => RegExp(r'^(tun|tap|ppp|wg|utun|ipsec|vpn)', caseSensitive: false).hasMatch(name);
+
+/// Wi-Fi (wlan0) and hotspot (ap0, swlan0, wlan1) first, then any other private network. VPN interfaces are left out.
+List<String> rankAddresses(Iterable<(String name, String address)> found) {
+  bool private(String a) => a.startsWith('10.') || a.startsWith('192.168.') || RegExp(r'^172\.(1[6-9]|2\d|3[01])\.').hasMatch(a);
+  bool wifi(String n) => RegExp(r'^(wlan|swlan|ap\d|wifi|en\d|eth)', caseSensitive: false).hasMatch(n);
+  final ok = [for (final f in found) if (private(f.$2) && !isVpnInterface(f.$1)) f];
+  return [for (final f in ok.where((f) => wifi(f.$1))) f.$2, for (final f in ok.where((f) => !wifi(f.$1))) f.$2];
+}
+
+/// This phone's local addresses (private IPv4 only: Wi-Fi, hotspot), the Wi-Fi / hotspot one first.
 Future<List<String>> localAddresses() async {
   try {
     final ifs = await NetworkInterface.list(type: InternetAddressType.IPv4, includeLoopback: false);
-    bool private(String a) => a.startsWith('10.') || a.startsWith('192.168.') || RegExp(r'^172\.(1[6-9]|2\d|3[01])\.').hasMatch(a);
-    return [for (final i in ifs) for (final a in i.addresses) if (private(a.address)) a.address];
+    return rankAddresses([for (final i in ifs) for (final a in i.addresses) (i.name, a.address)]);
   } catch (_) {
     return const [];
   }

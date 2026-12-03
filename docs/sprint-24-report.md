@@ -118,7 +118,7 @@ Findings raised: 27. Reached the user before QA caught them: **0**.
 - **Q23:** seasons turn at midnight Gulf time (UTC+3) (`RATING.seasonUtcOffsetH`). Tests: engine "§8.2…", server "§11…".
 - **Q24:** the performance rules Ben filled in stay as built.
 - **Q25:** the role values are looked at again after each season, and change only with his word.
-- **Still open:** the two Google Play app changes. The Play session is building the in-app privacy link (Settings → More); dropping the self-update permission from the Play build is still to do.
+- **Done (2026-12-03):** the two Google Play app changes. The privacy link is in Settings → More (`play_privacy_test.dart`), and the Play build drops `REQUEST_INSTALL_PACKAGES` and runs with `SELF_UPDATE=false` (`release.yml`). Follow-ups for the Play build (footer, push topics) went into the next small release; see `docs/play-setup.md`.
 
 ## What only a playtest can show
 - Real phones locking during a long day: does anyone alive get −20?
