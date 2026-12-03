@@ -9,6 +9,7 @@ import { pushTo } from './hub.ts';
 import { sendPush } from './push.ts';
 import { ApiErr, avatarOf, card, DAY, type AppEnv, type Deps, type Env, type UserRow } from './lib.ts';
 import { addGame, blank, built, loadTotals, rebuildTotals, ROLES, syncGame, won, type Tot } from './totals.ts';
+import { ratingTitles } from './ratings.ts';
 
 export interface SSeat { key: string; userId: string | null; name: string; role: Role; alive: boolean }
 export interface SGame {
@@ -297,6 +298,12 @@ export async function refreshTitles(env: Env, deps: Pick<Deps, 'push' | 'now'>, 
     const before = await holders(env.DB);
     const { titles } = rank(players, star, p => shownOnBoard(users, p.userId), before);
     const now = Object.fromEntries((Object.keys(titles) as TitleKey[]).map(k => [k, titles[k]?.userId ?? null])) as Record<TitleKey, string | null>;
+    // [S24, his Q22] the titles follow the points rating ("Killed first" stays the totals'); the first time, quietly (T9)
+    Object.assign(now, await ratingTitles(env.DB, before));
+    if (!(await env.DB.prepare("SELECT 1 FROM settings WHERE key = 'titles_rating'").first())) {
+      quiet = true;
+      await env.DB.prepare("INSERT INTO settings (key, value, updated_at) VALUES ('titles_rating', '1', ?) ON CONFLICT (key) DO NOTHING").bind(deps.now()).run();
+    }
     await env.DB.prepare("INSERT INTO settings (key, value, updated_at) VALUES ('titles', ?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at")
       .bind(JSON.stringify(now), deps.now()).run();
     for (const k of quiet ? [] : Object.keys(now) as TitleKey[]) {

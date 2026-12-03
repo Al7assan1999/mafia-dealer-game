@@ -46,32 +46,23 @@ describe('a tie keeps the title with its holder', () => {
 });
 
 describe('the server keeps the holder', () => {
-  it('a tie in the games sends no note, and the board shows the holder', async () => {
-    const t = await setup(), [a, b, c, d] = [await t.user('Sami'), await t.user('Hassan'), await t.user('Hokan'), await t.user('Fater')], db = DB();
-    const game = async (doc: number) => {
-      const id = 'tg' + ++n;
-      await db.batch([
-        db.prepare("INSERT INTO games (id, host_id, winner, days, valid, rules, log, stats, played_at, source) VALUES (?, NULL, 'citizens', 2, 1, '{}', '[]', ?, ?, 'online')")
-          .bind(id, JSON.stringify({ first: null, kills: [], outs: [], saves: [doc], caught: [] }), 1_800_000_000_000),
-        ...[a, b, c, d].map((u, i) => db.prepare('INSERT INTO game_players (game_id, seat, user_id, name, role, alive) VALUES (?, ?, ?, ?, ?, 1)')
-          .bind(id, i, u.id, u.id, i === doc ? 'doctor' : i === 2 ? 'mafia' : 'citizen')),
-      ]);
-      await countGame(env as any, id, Date.now());  // [S22] counted, as the room code counts its games
-    };
+  it('a tie sends no note: the holder keeps Best Doctor (1.7.0: by the points rating, his Q22)', async () => {
+    const t = await setup(), [a, b] = [await t.user('Sami'), await t.user('Hassan')];
+    const doc = (u: { id: string }, games: number, perf: number) => DB().prepare(`INSERT INTO role_stats (uid, role, games, wins, perf) VALUES (?, 'doctor', ?, ?, ?)
+      ON CONFLICT (uid, role) DO UPDATE SET games = excluded.games, wins = excluded.wins, perf = excluded.perf`).bind(u.id, games, Math.floor(games / 2), perf).run();
     const deps = { push: async (_e: unknown, m: any[]) => { t.pushes.push(...m); return []; }, now: () => t.clock.t };
-    await game(1); await game(1); await game(1);
+    await doc(b, 12, 84);
     await refreshTitles(t.env, deps);
     expect((await titlesRow()).doc).toBe(b.id);
-    await game(0); await game(0); await game(0);  // Sami ties Hassan: 3 and 3
+    await doc(a, 12, 84);  // Sami ties Hassan: 7 points a game, 6 of 12 wins
     await refreshTitles(t.env, deps);
     expect((await titlesRow()).doc).toBe(b.id);
     expect(t.pushes).toHaveLength(0);
-    expect((await db.prepare("SELECT COUNT(*) AS n FROM bell_notes WHERE kind = 'title_lost'").first<{ n: number }>())!.n).toBe(0);
-    expect((await t.call('GET', '/v1/stats', { token: a.token })).json.titles.doc).toMatchObject({ handle: 'Hassan' });
-    await game(0);  // Sami passes him
+    expect((await DB().prepare("SELECT COUNT(*) AS n FROM bell_notes WHERE kind = 'title_lost'").first<{ n: number }>())!.n).toBe(0);
+    await doc(a, 12, 96);  // Sami passes him
     await refreshTitles(t.env, deps);
     expect((await titlesRow()).doc).toBe(a.id);
-    expect((await db.prepare("SELECT user_id FROM bell_notes WHERE kind = 'title_lost'").all()).results).toEqual([{ user_id: b.id }]);
+    expect((await DB().prepare("SELECT user_id FROM bell_notes WHERE kind = 'title_lost'").all()).results).toEqual([{ user_id: b.id }]);
   });
 });
 
@@ -90,10 +81,11 @@ describe('Old players and the titles; Online with the old games', () => {
       const put = (name: string, link?: string) => t.call('PUT', '/v1/legacy/players', { token: boss.token, body: { name, mark: 'real', ...(link ? { link } : {}) } });
       for (const x of ['Alhassan', 'Halawy', 'Sami']) await put(x);
       await put('Dareer', '@dareer');
-      expect((await titlesRow()).doc).toBe(d.id);  // no game played since: the link itself recounted
+      // [S24, his Q22] the titles follow the points rating: the old app's games have none, so no title moves
+      expect((await titlesRow()).doc).toBeNull();
       expect(t.pushes).toHaveLength(0);              // [Quin Q3] the admin's bookkeeping pushes nobody
       await t.call('PUT', '/v1/legacy/players', { token: boss.token, body: { name: 'Dareer', mark: 'test' } });
-      expect((await titlesRow()).doc).toBeNull();    // a test name: its games stop counting, at once
+      expect((await titlesRow()).doc).toBeNull();
       expect((await DB().prepare("SELECT COUNT(*) AS n FROM bell_notes WHERE kind = 'title_lost'").first<{ n: number }>())!.n).toBe(0);
       await put('Dareer', '@dareer');
       const online = (await t.call('GET', '/v1/stats?source=online', { token: d.token })).json;

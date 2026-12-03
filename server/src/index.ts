@@ -13,6 +13,7 @@ import { feedbackRoutes } from './feedback.ts';  // also adds the admin's /v1/ad
 import { fcmSender, pushRoutes } from './push.ts';
 import { expire, wifiRoutes } from './wifi.ts';
 import { refreshTitles, statsRoutes } from './stats.ts';
+import { rankRoutes, rateMissed } from './ratings.ts';
 import { legacyRoutes, relayReader } from './legacy.ts';
 
 export { Room } from './room.ts';
@@ -67,7 +68,7 @@ export function createApp(deps: Deps) {
   app.route('/v1/auth', auth);
   app.route('/v1/sessions', sessions);
   app.route('/v1/avatars', avatars);
-  const routes = [['/v1/me', me], ['/v1/me/push', pushRoutes], ['/v1/wifi-requests', wifiRoutes], ['/v1/stats', statsRoutes], ['/v1/legacy', legacyRoutes], ['/v1/users', users], ['/v1/friends', friends], ['/v1/friend-requests', requests],
+  const routes = [['/v1/me', me], ['/v1/me/push', pushRoutes], ['/v1/wifi-requests', wifiRoutes], ['/v1/stats', statsRoutes], ['/v1/ranks', rankRoutes], ['/v1/legacy', legacyRoutes], ['/v1/users', users], ['/v1/friends', friends], ['/v1/friend-requests', requests],
     ['/v1/blocks', blockRoutes], ['/v1/reports', reportRoutes], ['/v1/feedback', feedbackRoutes], ['/v1/admin', adminRoutes],
     ['/v1/rooms', rooms], ['/v1/invites', invites], ['/v1/join-requests', joinRequests], ['/v1/notifications', notes], ['/v1/games', games]] as const;
   for (const [path, r] of routes) { app.use(path, requireUser); app.use(path + '/*', requireUser); app.route(path, r); }
@@ -91,5 +92,6 @@ export default {
     const now = Date.now();
     await expire(env, deps, now);
     if (new Date(now).getUTCHours() === 3) await refreshTitles(env, deps, true, 'rebuild');
+    await rateMissed(env.DB, now);  // [S24, Quin Q7] an online game the room couldn't rate (a D1 error) is rated within the hour
   },
 } satisfies ExportedHandler<Env>;

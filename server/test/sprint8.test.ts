@@ -117,13 +117,14 @@ describe('the stats screen\'s data', () => {
 
 describe('a title taken from you', () => {
   it('the old holder hears it in the bell (or a push when the app is closed); read and dismiss', async () => {
-    const t = await setup(), a = await t.user('Sami'), b = await t.user('Dareer'), c = await t.user('Hokan'), d = await t.user('Fater');
+    const t = await setup(), a = await t.user('Sami'), b = await t.user('Dareer');
     await t.call('PUT', '/v1/me/push', { token: a.token, body: { token: 'tok-sami-' + 'x'.repeat(20), lang: 'en' } });
-    const seats = (m: string, doc: string) => [a, b, c, d].map(u => ({ id: u.id, name: u.id, role: (u.id === m ? 'mafia' : u.id === doc ? 'doctor' : 'citizen') as Seat['role'] }));
-    for (let i = 0; i < 10; i++) await game(seats(c.id, a.id), 'citizens', { saves: [[a, b, c, d].findIndex(u => u.id === a.id)] });
+    const doc = (u: { id: string }, games: number, perf: number) => DB().prepare(`INSERT INTO role_stats (uid, role, games, wins, perf) VALUES (?, 'doctor', ?, ?, ?)
+      ON CONFLICT (uid, role) DO UPDATE SET games = excluded.games, wins = excluded.wins, perf = excluded.perf`).bind(u.id, games, Math.floor(games / 2), perf).run();
+    await doc(a, 10, 70);  // [S24, his Q22] Best Doctor by the points rating: 7 points a game over 10 Doctor games
     await refreshTitles(t.env, { push: async (_e, m) => { t.pushes.push(...m); return []; }, now: () => t.clock.t });
     expect(t.pushes).toHaveLength(0);  // the first holders: nobody lost anything
-    for (let i = 0; i < 12; i++) await game(seats(c.id, b.id), 'citizens', { saves: [[a, b, c, d].findIndex(u => u.id === b.id)] });
+    await doc(b, 12, 96);  // 8 a game
     await refreshTitles(t.env, { push: async (_e, m) => { t.pushes.push(...m); return []; }, now: () => t.clock.t });
     expect(t.pushes.map(p => [p.channel, p.body])).toEqual([['titles', 'dareer took Best Doctor from you']]);
     const bell = (await t.call('GET', '/v1/notifications', { token: a.token })).json;

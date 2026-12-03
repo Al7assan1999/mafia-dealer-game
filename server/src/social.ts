@@ -1,7 +1,8 @@
 // Online rooms (create / look up), room invites and join requests, the bell, and the history of online games.
 import { Hono } from 'hono';
-import { mvp, type Role, type Winner } from '@mafia/engine';
+import { mvp, perf, type Role, type Winner } from '@mafia/engine';
 import { Handled, Invite, JoinRequest, MarkGame, MarkRead, type Notification } from '@mafia/protocol';
+import { syncRating } from './ratings.ts';
 import { notify } from './hub.ts';
 import { isAdmin } from './safety.ts';
 import { dismissWifi, expire, readWifi, wifiNotes } from './wifi.ts';
@@ -137,6 +138,11 @@ notes.delete('/:id', async c => {
 });
 
 export const games = new Hono<AppEnv>();
+/** [S24] the MVP for every phone: §9's reasons in parts2; parts keeps only the reasons a 1.6.x phone can word (it reads
+ *  any other as "alive at the end"). */
+const OLD_PARTS = ['caught', 'saves', 'guards', 'votes', 'hits', 'alive'];
+const forOld = <T extends { parts?: { k: string }[] }>(b: T) => (b.parts ? { ...b, parts: b.parts.filter(x => OLD_PARTS.includes(x.k)), parts2: b.parts } : b);
+
 /** My finished online games, newest first. */
 games.get('/', async c => {
   const { results } = await c.env.DB.prepare(
@@ -144,14 +150,24 @@ games.get('/', async c => {
             (SELECT json_group_array(json_array(q.seat, q.name, q.role, q.alive)) FROM game_players q WHERE q.game_id = g.id) AS seats
      FROM game_players p JOIN games g ON g.id = p.game_id WHERE p.user_id = ? AND g.source = 'online' ORDER BY g.played_at DESC LIMIT 100`)
     .bind(c.var.user.id).all<{ id: string; winner: Winner; days: number; valid: number; played_at: number; stats: string; seat: number; role: string; alive: number; seats: string }>();
+  // [S24, Quin Q6] a rated game's MVP is the one the rating paid (it replayed the record: the Godfather, the 1.7.0 facts)
+  const ids = results.map(r => r.id);
+  const paid = new Map(ids.length ? (await c.env.DB.prepare(`SELECT game_id, seat FROM rating_changes WHERE mvp > 0 AND game_id IN (${ids.map(() => '?').join(',')})`)
+    .bind(...ids).all<{ game_id: string; seat: number }>()).results.map(x => [x.game_id, x.seat]) : []);
   // [S15-5] names: the old app's "Search by player name" in the history. [S22, P3] each game's MVP and its reason
   return c.json({ games: results.map(r => {
     const seats = (JSON.parse(r.seats) as [number, string, Role, number][]).sort((x, y) => x[0] - y[0]);
     let best: ReturnType<typeof mvp> = null;  // one odd row never breaks the list: it just has no MVP
     // [Quin Q3] only games that kept the MVP's facts (1.5.0 on); an older game's page replays its record instead
     if ('order' in JSON.parse(r.stats)) try { best = mvp({ winner: r.winner, roles: seats.map(x => x[2]), alive: seats.map(x => !!x[3]), stats: { first: null, kills: [], outs: [], saves: [], caught: [], ...JSON.parse(r.stats) } }); } catch { /* none */ }
+    const seat = paid.get(r.id);
+    if (seat !== undefined && best?.seat !== seat) try {
+      const g = { winner: r.winner, roles: seats.map(x => x[2]), alive: seats.map(x => !!x[3]), stats: { first: null, kills: [], outs: [], saves: [], caught: [], ...JSON.parse(r.stats) } };
+      const parts = perf(g)[seat];
+      best = { seat, why: 'points', n: parts.reduce((a, x) => a + x.pts, 0), parts };
+    } catch { /* keep the stats' answer */ }
     return { id: r.id, winner: winnerFor13(r.winner), winner2: r.winner, days: r.days, valid: !!r.valid, playedAt: r.played_at, seat: r.seat, role: roleFor12(r.role), role2: r.role, alive: !!r.alive,
-      players: seats.length, names: seats.map(x => x[1]), ...(best ? { mvp: { ...best, name: seats[best.seat]?.[1] ?? '' } } : {}) };
+      players: seats.length, names: seats.map(x => x[1]), ...(best ? { mvp: forOld({ ...best, name: seats[best.seat]?.[1] ?? '' }) } : {}) };
   }) });
 });
 games.get('/:id', async c => {
@@ -167,8 +183,9 @@ games.get('/:id', async c => {
     sheikh: (g.record ? JSON.parse(g.record).sheikh : null) ?? null,  // 1.0.0: the Godfather's seat
     framer: (g.record ? JSON.parse(g.record).framer : null) ?? null,  // 1.3.0: the Framer's seat
     silencer: (g.record ? JSON.parse(g.record).silencer : null) ?? null,  // 1.4.0 [Quin Q9]: the Silencer's seat
-    // [S22, Quin Q3] a game from before 1.5.0 kept no votes: the phone replays its record for the MVP's points (T8)
-    ...(g.record && !('order' in JSON.parse(g.stats)) ? { record: JSON.parse(g.record) } : {}),
+    // [S22, Quin Q3] the phone replays the record for the MVP's points (T8); [S24, Quin Q6] for every game now: the 1.7.0
+    // facts and the Godfather are in the record, not in older games' stats
+    ...(g.record ? { record: JSON.parse(g.record) } : {}),
     players: results.map(p => ({ seat: p.seat, userId: p.user_id, name: p.name, role: roleFor12(p.role), role2: p.role, alive: !!p.alive })),
   });
 });
@@ -177,6 +194,7 @@ games.patch('/:id', async c => {
   const { valid } = await body(c, MarkGame);
   const r = await c.env.DB.prepare('UPDATE games SET valid = ? WHERE id = ? AND host_id = ?').bind(valid ? 1 : 0, c.req.param('id'), c.var.user.id).run();
   if (!r.meta.changes) throw new ApiErr(404, 'not_found');
+  await syncRating(c.env.DB, c.req.param('id'), c.var.deps.now());  // [S24, Quin Q2] in or out of the rating, first ([Quin N1]: the titles read it)
   await refreshTitles(c.env, c.var.deps, false, { game: c.req.param('id') });  // [S22] in or out of the totals
   return c.json({ ok: true });
 });

@@ -185,7 +185,9 @@ describe('History names each game\'s MVP (P3)', () => {
     ]);
     const g = (await t.call('GET', '/v1/games', { token: us[2].token })).json.games[0];
     // the Detective: a catch (+3), a right vote (+2), alive (+1)
-    expect(g.mvp).toEqual({ seat: 1, name: 'Det', why: 'points', n: 6, parts: [{ k: 'caught', n: 1, pts: 3 }, { k: 'votes', n: 1, pts: 2 }] });
+    // [S24] his §9: P3's right vote (+4) and being alive (+3); a catch kept only in the old stats is no check
+    const parts = [{ k: 'votes', n: 1, pts: 4 }, { k: 'alive', n: 1, pts: 3 }];
+    expect(g.mvp).toEqual({ seat: 2, name: 'Cit', why: 'points', n: 7, parts, parts2: parts });
     expect(g.names).toEqual(['Ma', 'Det', 'Cit', 'Cat']);
   });
 

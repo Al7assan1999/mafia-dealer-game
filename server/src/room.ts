@@ -1,8 +1,9 @@
 // One Durable Object per online room code. It runs the lobby and the game with the shared engine (the server is the
 // judge), sends each phone only its own view, keeps the room chat, and deletes everything when the room ends.
 import { DurableObject } from 'cloudflare:workers';
-import { createGame, DEFAULT_RULES, nameKey, ROOM_VOTE_T, startRecord, step, viewFor, type Action, type Counts, type GameEvent, type GameRecord, type GameState, type Mode, type Rules } from '@mafia/engine';
+import { createGame, DEFAULT_RULES, nameKey, RATING, ROOM_VOTE_T, startRecord, step, viewFor, type Action, type Counts, type GameEvent, type GameRecord, type GameState, type Mode, type Rules } from '@mafia/engine';
 import { MODES14, MODES_BUILD, NEW_MODES, ROLES13_BUILD, ROLES14_BUILD, ROLES16_BUILD, RoomIn, SUBPROTOCOL, type Avatar, type ChatMsg, type RoomInfo, type RoomOut } from '@mafia/protocol';
+import { rateGame, syncRating } from './ratings.ts';
 import { canSee, edit, newChat, react, send, type ChatResult, type ChatState, type Who } from './chat.ts';
 import { setRoom } from './hub.ts';
 import { fcmSender } from './push.ts';
@@ -24,6 +25,9 @@ interface RoomState {
   lastIn: Record<string, string>;               // each player's last applied night / vote / ready, so a retry is ignored
   rec: GameRecord | null;                       // the running game's record (saved with the game)
   blocks: Record<string, string[]>;             // who blocks whom among the members (chat isn't delivered across a block)
+  // 1.7.0 (Sprint 24, Q7): leaving a game in progress. away: since when a seated player still alive has had no phone in
+  // the room; gone: who left it (left the room, kicked, or away for RATING.goneMs). Both reset at each deal.
+  away?: Record<string, number>; gone?: string[];
 }
 
 export const IDLE_MS = 12 * 3600e3, MAX_MEMBERS = 20, KEEP_EVENTS = 200;
@@ -75,11 +79,14 @@ export class Room extends DurableObject<Env> {
     let any = false;
     for (const w of this.ctx.getWebSockets()) {
       if (w === except || w.readyState !== WebSocket.OPEN || Date.now() - this.seen(w) < STALE_MS) continue;
+      const uid = this.uidOf(w);
+      if (uid) this.stale.push([uid, this.seen(w)]);  // [S24, Quin Q4] away from when he was last heard (commit records it)
       try { w.close(4001, 'stale'); } catch { /* gone */ }
       any = true;
     }
     return any;
   }
+  private stale: [string, number][] = [];
   private online(uid: string, except?: WebSocket) { return this.sockets(uid, except).length > 0; }
   private out(ws: WebSocket, msg: RoomOut) { try { ws.send(JSON.stringify(msg)); } catch { /* closing */ } }
   private toUid(uid: string, msg: RoomOut) { for (const w of this.sockets(uid)) this.out(w, msg); }
@@ -158,6 +165,7 @@ export class Room extends DurableObject<Env> {
 
   /** After every change: save, record a finished game, update presence, the alarm, and tell everyone. */
   private async commit(st: RoomState, before: 'lobby' | 'game', except?: WebSocket) {
+    this.settleAway(st, Date.now());  // [S24] before the save: who died while away
     if (st.game?.phase === 'end' && !st.gameId) await this.saveGame(st);
     // the night summary names who the Doctor protected and the Detective checked: only in the history at the end
     const events = this.events.filter(e => e.t !== 'night'); this.events = [];
@@ -178,8 +186,38 @@ export class Room extends DurableObject<Env> {
     this.broadcast(st, events, except);
   }
 
+  /** 1.7.0 (Q7): a seated player still alive who has no phone in the room: away from now (if not already). */
+  private markAway(st: RoomState, uid: string, at: number) {
+    const seat = st.seats.indexOf(uid);
+    if (running(st) && seat >= 0 && st.game!.alive[seat]) (st.away ??= {})[uid] ??= at;
+  }
+  /** [S24, Quin Q3, Q4] Before each save: the silent sockets the sweep closed are away from when last heard; a player who
+   *  died while away left the game if he had been away RATING.goneMs, and stops being away (the dead don't leave). */
+  private settleAway(st: RoomState, now: number) {
+    for (const [uid, at] of this.stale.splice(0)) if (!this.online(uid)) this.markAway(st, uid, at);
+    if (!st.game) return;
+    for (const [uid, since] of Object.entries(st.away ?? {})) {
+      const seat = st.seats.indexOf(uid);
+      if (seat >= 0 && st.game.alive[seat]) continue;
+      if (seat >= 0 && now - since >= RATING.goneMs) (st.gone ??= []).push(uid);
+      delete st.away![uid];
+    }
+  }
+  /** 1.7.0: the seats that left this game (his §7.2): gone, or alive and away (no phone, or a silent one) for RATING.goneMs
+   *  at its end. A player away when he died counts by settleAway, at his death. */
+  private leavers(st: RoomState, end: number) {
+    const out = new Set<number>();
+    st.seats.forEach((uid, i) => {
+      const open = this.ctx.getWebSockets(uid).filter(w => w.readyState === WebSocket.OPEN).map(w => this.seen(w));
+      const last = open.length ? Math.max(...open) : undefined;  // a socket open but silent: away since it was last heard
+      const since = st.game!.alive[i] ? st.away?.[uid] ?? (last !== undefined && end - last >= STALE_MS ? last : undefined) : undefined;
+      if (st.gone?.includes(uid) || (since !== undefined && end - since >= RATING.goneMs)) out.add(i);
+    });
+    return out;
+  }
+
   private async saveGame(st: RoomState) {
-    const g = st.game!, id = crypto.randomUUID(), db = this.env.DB;
+    const g = st.game!, id = crypto.randomUUID(), db = this.env.DB, end = Date.now();
     await db.batch([
       db.prepare('INSERT INTO games (id, host_id, winner, days, valid, rules, log, stats, played_at, record) VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?)')
         .bind(id, st.hostUid, g.winner, g.day, JSON.stringify(g.rules), JSON.stringify(g.log), JSON.stringify(g.stats), Date.now(),
@@ -188,6 +226,8 @@ export class Room extends DurableObject<Env> {
         .bind(id, seat, st.seats[seat], name, g.roles[seat], g.alive[seat] ? 1 : 0)),
     ]);
     st.gameId = id; st.valid = true;
+    // 1.7.0 (Sprint 24): an online game is rated as it is saved, once
+    try { await rateGame(db, { id, playedAt: end, s: g, uids: st.seats, left: this.leavers(st, end) }, end); } catch (e) { console.error('rate', e); }
     await refreshTitles(this.env, { push: fcmSender, now: () => Date.now() }, false, { game: id });  // [S22] the totals count it
   }
 
@@ -208,6 +248,9 @@ export class Room extends DurableObject<Env> {
     // [S20, Quin Q1] the aiming Hunter left the room: he holds fire (nobody else can shoot for him)
     const h = st.game?.hunt;
     if (h && st.seats[h.seat] === uid) this.play(st, { t: 'skipPending', seats: [h.seat] });
+    // 1.7.0 (his §7.2): a seated player still alive who leaves (or is kicked from) a game in progress has left it
+    const seat = st.seats.indexOf(uid);
+    if (running(st) && seat >= 0 && st.game!.alive[seat]) (st.gone ??= []).push(uid);
     st.ready = st.ready.filter(x => x !== uid);
     for (const w of this.sockets(uid)) { this.out(w, { t: 'bye', why }); try { w.close(4000, why); } catch { /* gone */ } }
     await setRoom(this.env, uid, null, '');
@@ -273,6 +316,9 @@ export class Room extends DurableObject<Env> {
       m = { uid: user.id, cn: st.nextCn++, ...me, buzz: 0 };
       st.members.push(m);
     }
+    // 1.7.0 (Q7): back after RATING.goneMs or more away: he left the game all the same
+    const away = st.away?.[user.id];
+    if (away !== undefined) { if (Date.now() - away >= RATING.goneMs) (st.gone ??= []).push(user.id); delete st.away![user.id]; }
     if (Number.isInteger(v) && v > 0) m.v = v;
     st.lastActive = Date.now();
     this.ctx.acceptWebSocket(server, [user.id]);
@@ -296,6 +342,8 @@ export class Room extends DurableObject<Env> {
       try { ws.close(code === 1005 ? 1000 : code, 'bye'); } catch { /* already closed */ }
       const st = await this.load(); if (!st) return;
       st.lastActive = Date.now();
+      const uid = this.uidOf(ws);
+      if (uid && !this.online(uid, ws)) this.markAway(st, uid, Date.now());  // 1.7.0: his last phone closed
       await this.commit(st, statusOf(st), ws);  // online dots and the host's controls may move
     });
   }
@@ -371,7 +419,7 @@ export class Room extends DurableObject<Env> {
         if (mode === 'all' && !oldAll && players.some(x => !(x.v && x.v >= ROLES16_BUILD))) return err('old_app');
         const r = createGame({ names: seatNames(players), counts: st.counts, rules: st.rules, mode, bodyguard: !!st.bodyguard, legacy, oldAll }, rng, st.deal + 1);
         if (!r.ok) return err(r.error);
-        st.deal++; st.game = r.state; st.seats = players.map(x => x.uid); st.ready = []; st.gameId = null; st.valid = null;
+        st.deal++; st.game = r.state; st.seats = players.map(x => x.uid); st.ready = []; st.gameId = null; st.valid = null; st.away = {}; st.gone = [];
         st.rec = startRecord(r.state); st.lastIn = {};
         st.members = st.members.filter(x => !x.left);
         break;
@@ -434,6 +482,7 @@ export class Room extends DurableObject<Env> {
         await this.env.DB.prepare('UPDATE games SET valid = ? WHERE id = ?').bind(inp.valid ? 1 : 0, st.gameId).run();
         st.valid = inp.valid;
         await this.commit(st, before);  // [1.0.1 hotfix] the host sees the mark at once; the titles are worked out after
+        await syncRating(this.env.DB, st.gameId, Date.now());  // [S24, Quin Q2] in or out of the rating, first ([Quin N1]: the titles read it)
         await refreshTitles(this.env, { push: fcmSender, now: () => Date.now() }, false, { game: st.gameId });  // [S22] in or out of the totals
         return;
       case 'lobby':
