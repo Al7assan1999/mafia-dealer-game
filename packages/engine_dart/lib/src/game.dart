@@ -183,6 +183,7 @@ Applied _apply(GameState prev, Action a, Ctx ctx) {
         w = top[0];
       } else {
         final sv = s.alive[sh] ? s.night.mafia[sh] : null;
+        if (sv != null) s.stats.decisive.add(sh); // 1.7.0: his pick broke the split
         w = sv != null ? '$sv' : '${votes.firstWhere((e) => top.contains('${e.value}')).value}';
       }
       if (w == 'skip') { skip = true; s.skipUsed = true; } else if (w != null) { target = int.parse(w); }
@@ -223,6 +224,14 @@ Applied _apply(GameState prev, Action a, Ctx ctx) {
     final fr = s.framer, framed = fr != null && s.alive[fr] ? s.night.frame[fr] : null;
     final checks = s.night.detective.values.whereType<int>().toList();
     final reads = [for (final q in checks) (s.roles[q] == Role.mafia && q != s.sheikh) || q == framed];
+    // 1.7.0: each check, for the performance points (a framed check and the Godfather's are nobody's fault)
+    for (final e in s.night.detective.entries) {
+      final q = e.value;
+      if (q != null && s.alive[e.key]) {
+        s.stats.checks.add((e.key, q, q == framed && s.roles[q] != Role.mafia ? 'framed' : s.roles[q] != Role.mafia ? 'miss' : q == s.sheikh ? 'gf' : 'hit'));
+      }
+    }
+    if (sil != null) s.stats.silences.add((s.silencer!, sil));
     final voters = target == null ? <int>[] : [for (final e in votes) if (e.value == target) e.key];
     final visits = <(int, int)>[
       for (final d in doc) (d.$1, d.$2),
@@ -241,7 +250,7 @@ Applied _apply(GameState prev, Action a, Ctx ctx) {
           (e.key, e.value!, ({for (final v in visits) if (v.$2 == e.value && v.$1 != e.key) v.$1}.toList()..sort())),
     ];
     if (dead != null) s.alive[dead] = false;
-    if (kdead != null) s.alive[kdead] = false;
+    if (kdead != null) { s.alive[kdead] = false; s.stats.skKills.add((kp!.key, kdead)); }
     if (shot != null) { s.alive[shot] = false; s.shotUsed = true; s.stats.shots.add((sn!.key, shot)); }
     if (shot != null && aim != null && shot != aim) s.stats.aims.add((sn!.key, aim)); // 1.5.0 [Quin Q14] a Bodyguard took it
     final hearts = heartbreak([?dead, ?kdead, ?shot]);
@@ -284,7 +293,19 @@ Applied _apply(GameState prev, Action a, Ctx ctx) {
     pauseTimer();
     if (out != null) { s.alive[out] = false; s.stats.outs.add(out); }
     // 1.5.0: who voted for him (the MVP's points)
-    if (out != null && s.vote != null) { for (final e in s.vote!.votes.entries) { if (e.value == out) s.stats.votes.add((e.key, out)); } }
+    if (out != null && s.vote != null) {
+      for (final e in s.vote!.votes.entries) {
+        if (e.value != out) continue;
+        s.stats.votes.add((e.key, out));
+        if (s.mayors.contains(e.key)) s.stats.mayorVotes.add((e.key, out)); // 1.7.0: after he revealed
+      }
+    }
+    // 1.7.0: the Jester's votes that day; the player the Framer framed last night, voted out and not Mafia
+    for (final line in tally ?? const <TallyLine>[]) {
+      if (line.k is int && s.roles[line.k as int] == Role.jester) s.stats.jesterVotes.add((line.k as int, line.n));
+    }
+    final lastFrame = s.log.whereType<NightLog>().lastOrNull?.frame;
+    if (out != null && s.framer != null && lastFrame?.seat == out && s.roles[out] != Role.mafia) s.stats.framedOut.add((s.framer!, out));
     s.verdict = Verdict(out, kind, tally);
     final hearts = out != null ? heartbreak([out]) : <int>[]; // 1.4.0: a lover voted out takes the other with him
     log(DayLog(s.day, out, kind, tally, hearts.isNotEmpty ? hearts : null));

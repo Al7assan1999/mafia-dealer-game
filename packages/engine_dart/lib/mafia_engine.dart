@@ -3,6 +3,7 @@
 library;
 
 export 'src/game.dart' show apply, nightOptions, aliveSeats, timerLeft, winnerOf, sideOf, mafiaCanWinTonight;
+export 'src/rating.dart';
 export 'src/record.dart';
 export 'src/setup.dart';
 export 'src/types.dart';

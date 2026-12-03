@@ -123,8 +123,8 @@ test('E-H3, E-H5: voted out, he shoots after the verdict; shooting the last Mafi
   assert.equal(g.s.winner, 'citizens');
   assert.deepEqual(g.s.log.at(-1), { t: 'win', winner: 'citizens', lead: { k: 'killed', seat: 0 } });
   // [S22] by points: his shot at the last Mafia (+3) puts him ahead of the living town
-  const best = mvp({ winner: 'citizens', roles: g.s.roles, alive: g.s.alive, stats: g.s.stats });
-  assert.equal(best?.seat, 4, 'E-H11'); assert.deepEqual(best?.parts?.find(x => x.k === 'shot'), { k: 'shot', n: 1, pts: 3 });
+  const best = mvp({ winner: 'citizens', roles: g.s.roles, alive: g.s.alive, stats: g.s.stats, sheikh: g.s.sheikh });
+  assert.deepEqual(best?.parts?.find(x => x.k === 'hunt'), { k: 'hunt', n: 1, pts: 7 }, 'E-H11 (1.7.0, §9): his shot counts +7');
 });
 
 test('E-H4: the Hunter shoots the Jester: he dies and does not win', () => {

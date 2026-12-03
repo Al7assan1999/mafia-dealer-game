@@ -1,4 +1,5 @@
-// 1.5.0 (Sprint 22, his rulings T6-T7 and E-A1-E-A6): the MVP by points from the winning side. Each scripted game and
+// 1.5.0 (Sprint 22, his rulings T6-T7 and E-A1-E-A6): the MVP by points from the winning side. 1.7.0 (Sprint 24): the
+// points are his §9 performance points (rating.ts), so the values below are §9's; the games are the same. Each scripted game and
 // its MVP is saved to fixtures/records-s22.json: the Dart engine replays it and must name the same player.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -35,11 +36,11 @@ function deal(roles: Role[], mode: Mode = 'classic', rules: Partial<Rules> = { r
     if (s.phase === 'verdict' && !s.hunt) go({ t: 'nextNight' });
   };
   go({ t: 'begin' });
-  const best = () => { const b = mvp({ winner: s.winner!, roles: s.roles, alive: s.alive, stats: s.stats }); games.push({ rec, mvp: b }); return b; };
+  const best = () => { const b = mvp({ winner: s.winner!, roles: s.roles, alive: s.alive, stats: s.stats, sheikh: s.sheikh }); games.push({ rec, mvp: b }); return b; };
   return { get s() { return s; }, go, night, vote, best };
 }
 
-test('a Citizen can be the MVP by voting right (+2 for each Mafia voted out)', () => {
+test('a Citizen can be the MVP by voting right (§9: +4 for each Mafia voted out, +3 alive)', () => {
   // 0-1 Mafia, 2 Doctor, 3 Detective, 4-6 Citizens
   const g = deal([M, M, D, T, C, C, C]);
   g.night({ 0: 6, 1: 6, 2: 2, 3: 4 });                             // P7 dies; the Detective checks a Citizen
@@ -47,33 +48,33 @@ test('a Citizen can be the MVP by voting right (+2 for each Mafia voted out)', (
   g.night({ 1: 5, 2: 2, 3: 2 });                                   // P6 dies
   g.vote({ 1: 2, 2: 1, 3: 1, 4: 1 });                              // the last Mafia out: the town wins
   assert.equal(g.s.winner, 'citizens');
-  // P5: two right votes and alive = 5; the Doctor and the Detective: one right vote and alive = 3
-  assert.deepEqual(g.best(), { seat: 4, why: 'points', n: 5, parts: [{ k: 'votes', n: 2, pts: 4 }] }, 'n counts being alive; the reason leaves it out when there is more to say');
+  // P5: two right votes and alive = 11; the Detective checked two of the town (−4); the Doctor saved nobody
+  assert.deepEqual(g.best(), { seat: 4, why: 'points', n: 11, parts: [{ k: 'votes', n: 2, pts: 8 }, { k: 'alive', n: 1, pts: 3 }] });
 });
 
 test('seat order only breaks a tie: points first, then fewer wrong votes (−1 each), then who stayed longest', () => {
   const st = { first: null, kills: [], outs: [], saves: [], caught: [] };
   // points: P4's right vote beats the lower seat P2
   assert.equal(mvp({ winner: 'citizens', roles: [M, C, C, C], alive: [false, true, true, true], stats: { ...st, votes: [[3, 0]] } })?.seat, 3);
-  // equal points (1): dead P2 had a right vote and a wrong one; P4 and P5 are alive with none wrong: P4, the lower of them
-  assert.equal(mvp({ winner: 'citizens', roles: [M, C, C, C, C], alive: [false, false, false, true, true], stats: { ...st, votes: [[1, 0], [1, 2]] } })?.seat, 3);
+  // equal points (alive, 3): P2 also voted out a Citizen (a wrong vote), P3 didn't: P3
+  assert.equal(mvp({ winner: 'citizens', roles: [M, C, C, C], alive: [false, true, true, false], stats: { ...st, votes: [[1, 3]] } })?.seat, 2);
   // nobody scored and nobody is left: the one who left last
   assert.deepEqual(mvp({ winner: 'citizens', roles: [M, C, C], alive: [false, false, false], stats: { ...st, order: [1, 2, 0] } }), { seat: 2, why: 'last' });
 });
 
-test('a Mafia win: the Mafia whose votes landed the kills (+2 each); a removed player can\'t be the MVP', () => {
+test('a Mafia win: the kills that landed (§9: +5 each, the Godfather +6; a Mafia alive +3); a removed player is never the MVP', () => {
   const g = deal([M, M, D, C, C, C]);                              // 0 Godfather, 1 Mafia, 2 Doctor, 3-5 Citizens
   g.night({ 0: 3, 1: 3, 2: 2 });                                   // both vote P4: both +2
   g.go({ t: 'startDay' }); g.go({ t: 'decide', choice: 'none' }); g.go({ t: 'nextNight' });
   g.night({ 0: 4, 1: 4, 2: 2 });                                   // P5: both +2 again; 2 Mafia, 2 town: the Mafia win
   assert.equal(g.s.winner, 'mafia');
-  assert.deepEqual(g.best(), { seat: 0, why: 'points', n: 5, parts: [{ k: 'hits', n: 2, pts: 4 }] }, 'a tie: the lower seat');
+  assert.deepEqual(g.best(), { seat: 1, why: 'points', n: 13, parts: [{ k: 'hits', n: 2, pts: 10 }, { k: 'alive', n: 1, pts: 3 }] }, 'the Mafia (13) over the Godfather (12: nothing for being alive)');
   const st = { first: null, kills: [], outs: [], saves: [], caught: [], hits: [[1, 2], [1, 3], [0, 3]] as [number, number][] };
   assert.equal(mvp({ winner: 'mafia', roles: [M, M, C, C], alive: [true, false, false, false], stats: st })?.seat, 1, 'more kills, even dead');
   assert.equal(mvp({ winner: 'mafia', roles: [M, M, C, C], alive: [true, false, false, false], stats: { ...st, removed: [1] } })?.seat, 0, 'but not if removed');
 });
 
-test('a Hunter who shoots a town player loses 3; a revealed Mayor whose town wins gains 1; a Jester win stays his', () => {
+test('§9: a revealed Mayor +4 a right vote; the Hunter +7 for any player he takes; a Jester win stays his', () => {
   // Avenger, 7: 0-1 Mafia, 2 Doctor, 3 Detective, 4 Hunter, 5 Mayor, 6 Citizen
   const g = deal([M, M, D, T, H, Y, C], 'avenger');
   g.night({ 0: 6, 1: 6, 2: 2, 3: 4 });                             // P7 dies
@@ -85,11 +86,11 @@ test('a Hunter who shoots a town player loses 3; a revealed Mayor whose town win
   g.go({ t: 'hunt', seat: 4, choice: 3 });                         // and shoots the Detective (town)
   g.vote({ 0: 2, 2: 0, 5: 0 });                                    // the Godfather out: the town wins
   assert.equal(g.s.winner, 'citizens');
-  // the Mayor: two right votes, the reveal, alive = 6; the Doctor: 5; the Hunter: +2 right, −3 = −1
-  assert.deepEqual(g.best(), { seat: 5, why: 'points', n: 6, parts: [{ k: 'votes', n: 2, pts: 4 }, { k: 'mayor', n: 1, pts: 1 }] });
-  assert.deepEqual(g.s.stats.hunts, [[4, 3]], 'his shot at the Detective is kept (−3)');
+  // the Mayor: two right votes after revealing = 8; the Hunter: took a player with him = 7; the Detective: −2 (the Godfather's check costs nothing)
+  assert.deepEqual(g.best(), { seat: 5, why: 'points', n: 8, parts: [{ k: 'mayorVotes', n: 2, pts: 8 }] });
+  assert.deepEqual(g.s.stats.hunts, [[4, 3]]);
   assert.deepEqual(mvp({ winner: 'citizens', roles: [H, T, M], alive: [true, false, false], stats: { first: null, kills: [], outs: [], saves: [], caught: [], hunts: [[0, 1]] } }),
-    { seat: 1, why: 'last' }, 'his −2 (a bad shot, alive) loses to the dead Detective\'s 0');
+    { seat: 0, why: 'points', n: 7, parts: [{ k: 'hunt', n: 1, pts: 7 }] }, '§9 counts any player he takes');
   const j = deal([M, D, J, C, C, C], 'jester');                    // 0 Mafia, 1 Doctor, 2 Jester, 3-5 Citizens
   j.night({ 0: 5, 1: 1 });
   j.vote({ 0: 2, 1: 2, 2: 0, 3: 2, 4: 2 });
@@ -101,14 +102,16 @@ test("[Quin Q2] a vote is judged from the voter's side: a Mafia voting a town pl
   const st = { first: null, kills: [], outs: [], saves: [], caught: [] };
   // P1 and P2 Mafia (the Mafia won), each with one kill that landed; P1 pushed a Citizen out, P2 voted out his partner
   const b = mvp({ winner: 'mafia', roles: [M, M, C, C], alive: [true, true, false, false], stats: { ...st, hits: [[0, 2], [1, 3]], votes: [[0, 2], [1, 1]] } });
-  assert.deepEqual(b, { seat: 0, why: 'points', n: 5, parts: [{ k: 'votes', n: 1, pts: 2 }, { k: 'hits', n: 1, pts: 2 }] });
+  assert.deepEqual(b, { seat: 0, why: 'points', n: 8, parts: [{ k: 'hits', n: 1, pts: 5 }, { k: 'alive', n: 1, pts: 3 }] }, 'equal points: the partner who voted out his own Mafia loses the tie');
 });
 
-test('[Quin Q14] a Sniper whose bullet a Bodyguard took is judged by his aim; a Bodyguard scores only for covering the town', () => {
+test('§9: a Bodyguard +7 for a hit taken for the town, nothing for covering the Mafia ([Quin Q8]); the Sniper has no row of his own', () => {
   const st = { first: null, kills: [], outs: [], saves: [], caught: [] };
-  // the Sniper (0) aimed at the Mafia (2); the Bodyguard (1) covering him took the bullet
+  // the Sniper (0) aimed at the Mafia (2); the Bodyguard (1) covering the Mafia took the bullet: no points; the Citizen, alive, is the MVP
   const b = mvp({ winner: 'citizens', roles: [S, 'bodyguard', M, C], alive: [true, false, false, true], stats: { ...st, shots: [[0, 1]], aims: [[0, 2]], guards: [[1, 2]] } });
-  assert.deepEqual(b, { seat: 0, why: 'points', n: 4, parts: [{ k: 'shot', n: 1, pts: 3 }] });
+  assert.deepEqual(b, { seat: 3, why: 'points', n: 3, parts: [{ k: 'alive', n: 1, pts: 3 }] });
+  const t = mvp({ winner: 'citizens', roles: [S, 'bodyguard', M, C], alive: [true, false, false, true], stats: { ...st, guards: [[1, 3]] } });
+  assert.deepEqual(t, { seat: 1, why: 'points', n: 7, parts: [{ k: 'guards', n: 1, pts: 7 }] }, 'a hit taken for the Citizen');
 });
 
 test("E-A2, E-A3: a framed Citizen read \"Mafia\" is no catch; a Doctor who saves himself saved the night's target", () => {
@@ -124,9 +127,9 @@ test("E-A2, E-A3: a framed Citizen read \"Mafia\" is no catch; a Doctor who save
   assert.deepEqual(g.s.stats.saves, [2], 'the Doctor saved himself from the kill: a save (+3)');
 });
 
-test('games before 1.5.0 have no votes, kills or order: the MVP still comes from what they kept', () => {
+test('a game without its record keeps only its stats: the MVP comes from what they hold (no checks: the Citizen alive)', () => {
   assert.deepEqual(mvp({ winner: 'citizens', roles: [T, M, C], alive: [true, false, true], stats: { first: null, kills: [], outs: [1], saves: [], caught: [[0, 1]] } }),
-    { seat: 0, why: 'points', n: 4, parts: [{ k: 'caught', n: 1, pts: 3 }] });
+    { seat: 2, why: 'points', n: 3, parts: [{ k: 'alive', n: 1, pts: 3 }] });
   assert.deepEqual(mvp({ winner: 'citizens', roles: [C, M, C], alive: [false, false, false], stats: { first: null, kills: [], outs: [], saves: [], caught: [] } }),
     { seat: 0, why: 'last' }, 'nobody scored, nobody left: the lower seat');
 });
@@ -135,7 +138,7 @@ test('the scripted games and their MVPs replay in both engines (fixtures/records
   for (const { rec, mvp: b } of games) {
     const r = replay(JSON.parse(JSON.stringify(rec)));
     assert.ok(r.ok);
-    assert.deepEqual(mvp({ winner: r.state.winner!, roles: r.state.roles, alive: r.state.alive, stats: r.state.stats }), b, 'a replay names the same MVP');
+    assert.deepEqual(mvp({ winner: r.state.winner!, roles: r.state.roles, alive: r.state.alive, stats: r.state.stats, sheikh: r.state.sheikh }), b, 'a replay names the same MVP');
   }
   if (process.env.UPDATE_FIXTURES) writeFileSync(FILE, JSON.stringify(games) + '\n');
   assert.deepEqual(JSON.parse(readFileSync(FILE, 'utf8')), JSON.parse(JSON.stringify(games)));
@@ -145,7 +148,7 @@ test('the scripted games and their MVPs replay in both engines (fixtures/records
     .map(({ f, i, rec }) => {
       const r = replay(rec);
       assert.ok(r.ok, `${f} ${i}`);
-      return { f, i, mvp: r.state.winner ? mvp({ winner: r.state.winner, roles: r.state.roles, alive: r.state.alive, stats: r.state.stats }) : null };
+      return { f, i, mvp: r.state.winner ? mvp({ winner: r.state.winner, roles: r.state.roles, alive: r.state.alive, stats: r.state.stats, sheikh: r.state.sheikh }) : null };
     });
   const MVP = new URL('../fixtures/mvp.json', import.meta.url);
   if (process.env.UPDATE_FIXTURES) writeFileSync(MVP, JSON.stringify(all) + '\n');

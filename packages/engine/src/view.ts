@@ -1,5 +1,6 @@
 // What each seat may see (replaces the app's mpPriv), and the player of the game.
 import { aliveSeats, mafiaCanWinTonight, nightOptions, readsOf, sideOf, timerLeft } from './game.ts';
+import { perf, total, winners, type Game, type PerfPart } from './rating.ts';
 import type { GameState, Mode, NightOptions, Role, Stats, TallyLine, Winner } from './types.ts';
 
 /** The public result on screen in the morning / after a verdict. role only when the reveal rule is on. */
@@ -156,49 +157,29 @@ export function viewFor(s: GameState, who: number | 'table', now: number): Publi
   return v;
 }
 
-/** 1.5.0: what the MVP's points were for: a Detective's catches, saves, covers, good and bad shots, votes for the
- *  player put out (right and wrong), the Mafia's kills that landed, a Mayor's reveal, and being alive at the end. */
-export type MvpPart = 'caught' | 'saves' | 'guards' | 'shot' | 'badShot' | 'votes' | 'wrongVotes' | 'hits' | 'mayor' | 'alive';
-export const MVP_POINTS: Record<MvpPart, number> = { caught: 3, saves: 3, guards: 3, shot: 3, badShot: -3, votes: 2, wrongVotes: -1, hits: 2, mayor: 1, alive: 1 };
+/** 1.7.0: what the MVP's points were for: his §9 performance points (rating.ts), which replace 1.5.0's (T7). */
+export type MvpPart = PerfPart;
 
-/** Player of the game, with the reason (the app writes the text). 1.5.0 (his rulings T6-T7): from the winning side, the
- *  most points for what they did; ties: fewer wrong votes, then the one who stayed longest, then the lower seat. A
- *  removed player can't be it. The Jester's and the Serial Killer's wins stay theirs; the Lovers: the one with more points. */
-export function mvp(g: { winner: Winner; roles: Role[]; alive: boolean[]; stats: Stats }):
+/** Player of the game, with the reason (the app writes the text). 1.7.0 (his §9.2): the most performance points on the
+ *  winning side; ties (1.5.0): fewer wrong votes, then the one who stayed longest, then the lower seat. A removed player
+ *  can't be it. The Jester's and the Serial Killer's wins stay theirs; the Lovers: the one with more points; a draw: none. */
+export function mvp(g: Game):
   { seat: number; why: 'points' | 'last' | 'jester' | 'killer' | 'lovers'; n?: number; parts?: { k: MvpPart; n: number; pts: number }[] } | null {
   const idx = g.roles.map((_, i) => i), st = g.stats;
   if (g.winner === 'jester') { const j = idx.find(i => g.roles[i] === 'jester'); return j == null ? null : { seat: j, why: 'jester' }; }
   if (g.winner === 'killer') { const k = idx.find(i => g.roles[i] === 'killer'); return k == null ? null : { seat: k, why: 'killer' }; }
   if (g.winner === 'draw') return null;
-  // the town's enemies: a vote or a shot at one of them is right (the Jester is neither)
+  const all = perf(g), points = (i: number) => total(all[i]);
   const foe = (q: number) => g.roles[q] === 'mafia' || g.roles[q] === 'killer', town = (q: number) => !foe(q) && g.roles[q] !== 'jester';
-  const count = (xs: number[] | undefined, i: number) => (xs ?? []).filter(x => x === i).length;
-  // [Quin Q2] a vote is judged from the voter's side: a Mafia voting a town player out voted right, his partner wrong
-  const rightVote = (i: number, q: number) => (g.roles[i] === 'mafia' ? g.roles[q] !== 'mafia' && g.roles[q] !== 'jester' : foe(q));
+  // [Quin Q2] a vote is judged from the voter's side
   const wrongVote = (i: number, q: number) => (g.roles[i] === 'mafia' ? g.roles[q] === 'mafia' : town(q));
-  // [Quin Q14] a shot a Bodyguard took is judged by its aim; a cover counts only for a town player
-  const aimOf = (x: number, q: number) => (st.aims ?? []).find(([a]) => a === x)?.[1] ?? q;
-  const shots = [...(st.shots ?? []).map(([x, q]): [number, number] => [x, aimOf(x, q)]), ...(st.hunts ?? [])];
-  const partsOf = (i: number) => {
-    const n: Record<MvpPart, number> = {
-      caught: st.caught.filter(([d]) => d === i).length, saves: count(st.saves, i), guards: (st.guards ?? []).filter(([b, q]) => b === i && town(q)).length,
-      shot: shots.filter(([x, q]) => x === i && foe(q)).length, badShot: shots.filter(([x, q]) => x === i && town(q)).length,
-      votes: (st.votes ?? []).filter(([v, q]) => v === i && rightVote(i, q)).length, wrongVotes: (st.votes ?? []).filter(([v, q]) => v === i && wrongVote(i, q)).length,
-      hits: (st.hits ?? []).filter(([m]) => m === i).length, mayor: g.winner === 'citizens' ? count(st.mayors, i) : 0, alive: g.alive[i] ? 1 : 0,
-    };
-    return (Object.keys(n) as MvpPart[]).filter(k => n[k]).map(k => ({ k, n: n[k], pts: n[k] * MVP_POINTS[k] }));
-  };
-  const points = (i: number) => partsOf(i).reduce((a, x) => a + x.pts, 0);
-  // the one who stayed longest: alive at the end, else the one who left later (games before 1.5.0 have no order: seat)
   const left = (i: number) => (g.alive[i] ? 1e9 : (st.order ?? []).lastIndexOf(i));
   const wrong = (i: number) => (st.votes ?? []).filter(([v, q]) => v === i && wrongVote(i, q)).length;
   const best = (seats: number[]) => seats.slice().sort((a, b) => points(b) - points(a) || wrong(a) - wrong(b) || left(b) - left(a) || a - b)[0];
   const out = (i: number | undefined, why: 'points' | 'lovers') => {
     if (i === undefined) return null;
-    const parts = partsOf(i).filter(x => x.k !== 'alive' || partsOf(i).length === 1);
-    return points(i) > 0 || why === 'lovers' ? { seat: i, why: why === 'lovers' ? 'lovers' as const : 'points' as const, n: points(i), parts } : { seat: i, why: 'last' as const };
+    return points(i) > 0 || why === 'lovers' ? { seat: i, why, n: points(i), parts: all[i] } : { seat: i, why: 'last' as const };
   };
-  if (g.winner === 'lovers') return st.lovers ? out(best([...st.lovers]), 'lovers') : null;
-  const side = idx.filter(i => (g.winner === 'mafia' ? g.roles[i] === 'mafia' : town(i)) && !(st.removed ?? []).includes(i));
-  return out(best(side), 'points');
+  const side = [...winners(g.winner, g.roles, st.lovers)].filter(i => !(st.removed ?? []).includes(i));
+  return out(best(side), g.winner === 'lovers' ? 'lovers' : 'points');
 }

@@ -6,3 +6,4 @@ export type { PublicView, SeatView, Recap, Result as PublicResult } from './view
 export { seeded } from './rng.ts';
 export { startRecord, step, replay } from './record.ts';
 export type { GameRecord, RecordedAction } from './record.ts';
+export * from './rating.ts';

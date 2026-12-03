@@ -137,6 +137,7 @@ export function apply(prev: GameState, a: Action, ctx: Ctx): Result<{ state: Gam
       else if (top.length === 1) w = top[0];
       else {
         const sv = s.alive[s.sheikh] ? s.night.mafia[s.sheikh] : undefined;
+        if (sv != null) (s.stats.decisive ??= []).push(s.sheikh);  // 1.7.0: his pick broke the split
         w = sv != null ? String(sv) : String(votes.filter(([, v]) => top.includes(String(v))).sort((x, y) => +x[0] - +y[0])[0][1]);
       }
       if (w === 'skip') { skip = true; s.skipUsed = true; } else if (w != null) target = +w;
@@ -173,6 +174,10 @@ export function apply(prev: GameState, a: Action, ctx: Ctx): Result<{ state: Gam
     const framed = s.framer !== undefined && s.alive[s.framer] ? s.night.frame?.[s.framer] ?? null : null;
     const checks = Object.values(s.night.detective).filter((q): q is number => q != null);
     const reads = checks.map(q => (s.roles[q] === 'mafia' && q !== s.sheikh) || q === framed);
+    // 1.7.0: each check, for the performance points (a framed check and the Godfather's are nobody's fault)
+    for (const [p, q] of Object.entries(s.night.detective)) if (q != null && s.alive[+p])
+      (s.stats.checks ??= []).push([+p, q, q === framed && s.roles[q] !== 'mafia' ? 'framed' : s.roles[q] !== 'mafia' ? 'miss' : q === s.sheikh ? 'gf' : 'hit']);
+    if (sil != null) (s.stats.silences ??= []).push([s.silencer!, sil]);
     const voters = target == null ? [] : votes.filter(([, v]) => v === target).map(([k]) => +k);
     const visits: [number, number][] = [
       ...doc.map(([p, q]): [number, number] => [+p, q]),
@@ -188,7 +193,7 @@ export function apply(prev: GameState, a: Action, ctx: Ctx): Result<{ state: Gam
     const watch = Object.entries(s.night.watch ?? {}).filter(live).filter(([, t]) => t != null)
       .map(([w, t]): [number, number, number[]] => [+w, t as number, [...new Set(visits.filter(([x, y]) => y === t && x !== +w).map(([x]) => x))].sort((a, b) => a - b)]);
     if (dead != null) s.alive[dead] = false;
-    if (kdead != null) s.alive[kdead] = false;
+    if (kdead != null) { s.alive[kdead] = false; (s.stats.skKills ??= []).push([+kp![0], kdead]); }
     if (shot != null) { s.alive[shot] = false; s.shotUsed = true; (s.stats.shots ??= []).push([+sn![0], shot]); }
     if (shot != null && aim != null && shot !== aim) (s.stats.aims ??= []).push([+sn![0], aim]);  // 1.5.0 [Quin Q14] a Bodyguard took it
     const hearts = heartbreak([dead, kdead, shot].filter((x): x is number => x != null));
@@ -230,7 +235,14 @@ export function apply(prev: GameState, a: Action, ctx: Ctx): Result<{ state: Gam
     pauseTimer();
     if (out != null) { s.alive[out] = false; s.stats.outs.push(out); }
     // 1.5.0: who voted for him (the MVP's points)
-    if (out != null && s.vote) for (const [v, c] of Object.entries(s.vote.votes)) if (c === out) (s.stats.votes ??= []).push([+v, out]);
+    if (out != null && s.vote) for (const [v, c] of Object.entries(s.vote.votes)) if (c === out) {
+      (s.stats.votes ??= []).push([+v, out]);
+      if (s.mayors?.includes(+v)) (s.stats.mayorVotes ??= []).push([+v, out]);  // 1.7.0: after he revealed
+    }
+    // 1.7.0: the Jester's votes that day; the player the Framer framed last night, voted out and not Mafia
+    for (const line of tally ?? []) if (typeof line.k === 'number' && s.roles[line.k] === 'jester') (s.stats.jesterVotes ??= []).push([line.k, line.n]);
+    const lastFrame = [...s.log].reverse().find(e => e.t === 'night');
+    if (out != null && s.framer !== undefined && lastFrame?.t === 'night' && lastFrame.frame?.seat === out && s.roles[out] !== 'mafia') (s.stats.framedOut ??= []).push([s.framer, out]);
     s.verdict = { out, kind, tally };
     const hearts = out != null ? heartbreak([out]) : [];  // 1.4.0: a lover voted out takes the other with him
     log({ t: 'day', day: s.day, out, kind, tally, ...(hearts.length ? { hearts } : {}) });

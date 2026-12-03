@@ -302,7 +302,7 @@ void main() {
     expect(s.stats.guards, [(4, 5)]);
     expect(viewFor(s, 3, now).checks, [(seat: 6, mafia: false)]);
     // [S22] the MVP by points: the Bodyguard who took the kill (+3)
-    expect(mvp(Winner.citizens, roles, s.alive, s.stats)?.parts?.first, (k: 'guards', n: 1, pts: 3));
+    expect(mvp(Winner.citizens, roles, s.alive, s.stats)?.parts?.first, (k: 'guards', n: 1, pts: 7)); // [S24] his §9: +7 a hit taken
   });
 
   test('the same seeds make byte-identical records', () {

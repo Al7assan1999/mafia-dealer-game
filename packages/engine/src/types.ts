@@ -66,6 +66,14 @@ export interface Stats {
   removed?: number[];            // who the host removed
   mayors?: number[];             // the Mayors who revealed themselves
   aims?: [number, number][];     // [sniper, aimed at] when a Bodyguard took the bullet ([Quin Q14]: the shot is judged by its aim)
+  // 1.7.0, the performance points (docs/sprint-24-prd.md, his §9); older games get them by replaying their record:
+  checks?: [number, number, 'hit' | 'miss' | 'framed' | 'gf'][];  // [detective, checked, what it was]: a Mafia found, a wasted check, a framed check, the Godfather
+  decisive?: number[];           // the Godfather, each night his pick broke a split Mafia vote
+  framedOut?: [number, number][]; // [framer, out]: the player he framed last night, voted out, not Mafia
+  silences?: [number, number][];  // [silencer, silenced]
+  jesterVotes?: [number, number][]; // [jester, votes he got that day] (a revealed Mayor's counts twice)
+  skKills?: [number, number][];   // [serial killer, victim]
+  mayorVotes?: [number, number][]; // [revealed mayor, out]: his votes for the player put out, after he revealed
 }
 
 export interface GameState {

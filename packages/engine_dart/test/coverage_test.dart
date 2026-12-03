@@ -42,7 +42,7 @@ void invariants(GameState s, String where) {
     if (w == Winner.draw) expect(al.isEmpty || (k == 1 && m == 1 && al.length == 2), isTrue, reason: '$where: a draw');
     if (w == Winner.lovers) expect(al.length == 2 && s.lovers != null && s.alive[s.lovers!.$1] && s.alive[s.lovers!.$2], isTrue, reason: '$where: the Lovers');
     // [Quin Q5] the MVP: from the winning side, never a removed player, nobody on a draw
-    final b = mvp(w!, s.roles, s.alive, s.stats), r = b == null ? null : s.roles[b.seat];
+    final b = mvp(w!, s.roles, s.alive, s.stats, s.sheikh), r = b == null ? null : s.roles[b.seat];
     if (w == Winner.draw) expect(b, isNull, reason: '$where: no MVP in a draw');
     if (b != null) {
       expect(s.stats.removed.contains(b.seat), isFalse, reason: '$where: a removed MVP');

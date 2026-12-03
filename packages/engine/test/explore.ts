@@ -58,7 +58,7 @@ export function invariants(s: GameState, where = '') {
 
 /** [Quin Q5] an ended game's MVP: from the winning side, never a removed player, nobody on a draw. */
 export function mvpOk(s: GameState, where = '') {
-  const b = mvp({ winner: s.winner!, roles: s.roles, alive: s.alive, stats: s.stats }), r = b ? s.roles[b.seat] : null;
+  const b = mvp({ winner: s.winner!, roles: s.roles, alive: s.alive, stats: s.stats, sheikh: s.sheikh }), r = b ? s.roles[b.seat] : null;
   if (s.winner === 'draw') return assert.equal(b, null, `${where}: no MVP in a draw`);
   if (!b) return;  // nobody on the winning side is left to name (every one of them removed)
   assert.ok(!(s.stats.removed ?? []).includes(b.seat), `${where}: a removed player is never the MVP`);

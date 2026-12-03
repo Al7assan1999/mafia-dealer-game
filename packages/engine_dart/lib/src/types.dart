@@ -111,13 +111,24 @@ class Stats {
   final List<(int, int)> votes, hits;
   final List<int> order, removed, mayors;
   final List<(int, int)> aims; // (sniper, aimed at) when a Bodyguard took the bullet ([Quin Q14])
+  // 1.7.0, the performance points (as packages/engine's Stats): each check and what it was ('hit' | 'miss' | 'framed' |
+  // 'gf'); the Godfather's decisive nights; (framer, out); (silencer, silenced); (jester, votes that day); (killer, victim);
+  // (revealed mayor, out)
+  final List<(int, int, String)> checks;
+  final List<int> decisive;
+  final List<(int, int)> framedOut, silences, jesterVotes, skKills, mayorVotes;
   Stats({this.first, List<int>? kills, List<int>? outs, List<int>? saves, List<(int, int)>? caught, List<(int, int)>? shots, List<(int, int)>? guards,
       List<(int, int)>? hunts, this.lovers, List<int>? hearts, List<(int, int)>? votes, List<(int, int)>? hits, List<int>? order, List<int>? removed,
-      List<int>? mayors, List<(int, int)>? aims})
+      List<int>? mayors, List<(int, int)>? aims, List<(int, int, String)>? checks, List<int>? decisive, List<(int, int)>? framedOut,
+      List<(int, int)>? silences, List<(int, int)>? jesterVotes, List<(int, int)>? skKills, List<(int, int)>? mayorVotes})
       : kills = kills ?? [], outs = outs ?? [], saves = saves ?? [], caught = caught ?? [], shots = shots ?? [], guards = guards ?? [], hunts = hunts ?? [],
-        hearts = hearts ?? [], votes = votes ?? [], hits = hits ?? [], order = order ?? [], removed = removed ?? [], mayors = mayors ?? [], aims = aims ?? [];
+        hearts = hearts ?? [], votes = votes ?? [], hits = hits ?? [], order = order ?? [], removed = removed ?? [], mayors = mayors ?? [], aims = aims ?? [],
+        checks = checks ?? [], decisive = decisive ?? [], framedOut = framedOut ?? [], silences = silences ?? [], jesterVotes = jesterVotes ?? [],
+        skKills = skKills ?? [], mayorVotes = mayorVotes ?? [];
   Stats copy() => Stats(first: first, kills: [...kills], outs: [...outs], saves: [...saves], caught: [...caught], shots: [...shots], guards: [...guards],
-      hunts: [...hunts], lovers: lovers, hearts: [...hearts], votes: [...votes], hits: [...hits], order: [...order], removed: [...removed], mayors: [...mayors], aims: [...aims]);
+      hunts: [...hunts], lovers: lovers, hearts: [...hearts], votes: [...votes], hits: [...hits], order: [...order], removed: [...removed], mayors: [...mayors], aims: [...aims],
+      checks: [...checks], decisive: [...decisive], framedOut: [...framedOut], silences: [...silences], jesterVotes: [...jesterVotes], skKills: [...skKills],
+      mayorVotes: [...mayorVotes]);
 
   /// The engine's stats as JSON (packages/engine's Stats): what the server keeps, the room and Wi-Fi views carry, and
   /// History reads back. The lists games before 1.5.0 never had are simply missing.
@@ -127,7 +138,9 @@ class Stats {
     final lv = j['lovers'];
     return Stats(first: j['first'] as int?, kills: ints('kills'), outs: ints('outs'), saves: ints('saves'), caught: pairs('caught'), shots: pairs('shots'),
         guards: pairs('guards'), hunts: pairs('hunts'), lovers: lv is List ? (lv[0] as int, lv[1] as int) : null, hearts: ints('hearts'), votes: pairs('votes'),
-        hits: pairs('hits'), order: ints('order'), removed: ints('removed'), mayors: ints('mayors'), aims: pairs('aims'));
+        hits: pairs('hits'), order: ints('order'), removed: ints('removed'), mayors: ints('mayors'), aims: pairs('aims'),
+        checks: [for (final p in (j['checks'] as List?) ?? const []) ((p as List)[0] as int, p[1] as int, p[2] as String)], decisive: ints('decisive'),
+        framedOut: pairs('framedOut'), silences: pairs('silences'), jesterVotes: pairs('jesterVotes'), skKills: pairs('skKills'), mayorVotes: pairs('mayorVotes'));
   }
   Map<String, Object?> toJson() {
     List<List<int>> pairs(List<(int, int)> x) => [for (final (a, b) in x) [a, b]];
@@ -135,7 +148,11 @@ class Stats {
       if (shots.isNotEmpty) 'shots': pairs(shots), if (guards.isNotEmpty) 'guards': pairs(guards), if (hunts.isNotEmpty) 'hunts': pairs(hunts),
       if (lovers != null) 'lovers': [lovers!.$1, lovers!.$2], if (hearts.isNotEmpty) 'hearts': hearts,
       if (votes.isNotEmpty) 'votes': pairs(votes), if (hits.isNotEmpty) 'hits': pairs(hits), if (order.isNotEmpty) 'order': order,
-      if (removed.isNotEmpty) 'removed': removed, if (mayors.isNotEmpty) 'mayors': mayors, if (aims.isNotEmpty) 'aims': pairs(aims)};
+      if (removed.isNotEmpty) 'removed': removed, if (mayors.isNotEmpty) 'mayors': mayors, if (aims.isNotEmpty) 'aims': pairs(aims),
+      if (checks.isNotEmpty) 'checks': [for (final (a, b, c) in checks) [a, b, c]], if (decisive.isNotEmpty) 'decisive': decisive,
+      if (framedOut.isNotEmpty) 'framedOut': pairs(framedOut), if (silences.isNotEmpty) 'silences': pairs(silences),
+      if (jesterVotes.isNotEmpty) 'jesterVotes': pairs(jesterVotes), if (skKills.isNotEmpty) 'skKills': pairs(skKills),
+      if (mayorVotes.isNotEmpty) 'mayorVotes': pairs(mayorVotes)};
   }
 }
 
