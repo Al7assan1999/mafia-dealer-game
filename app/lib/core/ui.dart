@@ -435,14 +435,18 @@ Object? winnerIn(Map g) => g['winner2'] ?? g['winner'];
 /// Why the player of the game (engine mvp()) earned it.
 /// [S22, P3] the server's MVP for a game in History ({seat, name, why, n, parts}): "Player of the game: Sara · caught 2 Mafia (+6)"
 String mvpLine(L l, Map m) => '${l.mvpT}: ${m['name']} · ${mvpWhy(l, (seat: m['seat'] as int, why: m['why'] as String, n: m['n'] as int?,
-    parts: [for (final p in (m['parts'] as List? ?? const [])) (k: (p as Map)['k'] as String, n: p['n'] as int, pts: p['pts'] as int)]))}';
+    parts: [for (final p in (m['parts2'] ?? m['parts']) as List? ?? const []) (k: (p as Map)['k'] as String, n: p['n'] as int, pts: p['pts'] as int)]))}';  // [S24] parts2: §9's
 
 /// [S22] the MVP's reason: what the points were for, with the points ("caught 2 Mafia (+6), 1 right vote (+2)")
 String mvpWhy(L l, ({int seat, String why, int? n, List<MvpPart>? parts}) b) {
   String part(MvpPart p) {
     final t = switch (p.k) {
       'caught' => l.mpCaught(p.n), 'saves' => l.mpSaves(p.n), 'guards' => l.mpGuards(p.n), 'shot' => l.mpShot(p.n), 'badShot' => l.mpBadShot(p.n),
-      'votes' => l.mpVotes(p.n), 'wrongVotes' => l.mpWrongVotes(p.n), 'hits' => l.mpHits(p.n), 'mayor' => l.mpMayor, _ => l.mpAlive };
+      'votes' || 'mayorVotes' => l.mpVotes(p.n), 'wrongVotes' => l.mpWrongVotes(p.n), 'hits' => l.mpHits(p.n), 'mayor' => l.mpMayor,
+      // [S24] his §9 performance points
+      'badCheck' => l.mpBadCheck(p.n), 'hunt' => l.mpHunt(p.n), 'couple' => l.mpCouple, 'decisive' => l.mpDecisive(p.n), 'framed' => l.mpFramed(p.n),
+      'silenceKey' => l.mpSilenceKey(p.n), 'silence' => l.mpSilence(p.n), 'jesterVotes' => l.mpJesterVotes(p.n), 'votedOut' => l.mpVotedOut,
+      'skKills' => l.mpSkKills(p.n), _ => l.mpAlive };
     return '$t (${p.pts > 0 ? '+' : ''}${p.pts})';
   }
   final parts = (b.parts ?? const <MvpPart>[]).map(part).join(l.localeName == 'ar' ? '، ' : ', ');

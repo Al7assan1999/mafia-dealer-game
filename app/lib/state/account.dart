@@ -296,6 +296,13 @@ class Account extends ChangeNotifier {
   /// [S13-1] The one board, the same for everyone. source: 'all' | 'online' | 'wifi' | 'old'; days: 0 (all time) or 30.
   Future<Map<String, Object?>> stats({String source = 'all', int days = 0}) async =>
       (await _try(() => api.get('/v1/stats?source=$source&days=$days')))!;
+  /// [S24] the points rating: a board (mode '*' = all modes; scope global|friends; season current|all), a profile's
+  /// rating and best role, the best player of each role, my change in one online game.
+  Future<Map<String, Object?>> ranks({String mode = '*', String scope = 'global', String season = 'current'}) async =>
+      (await _try(() => api.get('/v1/ranks?mode=${Uri.encodeComponent(mode)}&scope=$scope&season=$season')))!;
+  Future<Map<String, Object?>> rankPlayer(String uid) async => (await _try(() => api.get('/v1/ranks/player/${Uri.encodeComponent(uid)}')))!;
+  Future<Map<String, Object?>> rankRoles() async => (await _try(() => api.get('/v1/ranks/roles')))!;
+  Future<Map<String, Object?>> rankGame(String gameId) async => (await _try(() => api.get('/v1/ranks/game/${Uri.encodeComponent(gameId)}')))!;
   Future<Map<String, Object?>> player(String key, {String source = 'all', int days = 0}) async =>
       (await _try(() => api.get('/v1/stats/player?key=${Uri.encodeComponent(key)}&source=$source&days=$days')))!;
   Future<Map<String, Object?>> importOld(String code) async => (await _try(() => api.post('/v1/legacy/import', {'code': code})))!;

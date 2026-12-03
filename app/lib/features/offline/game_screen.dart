@@ -433,7 +433,7 @@ class _GameScreenState extends State<GameScreen> {
   // ---------------------------------------------------------------- end
   Widget _end(L l) {
     if (!g.revealed) return _suspense(l, l.gameOver, C.glory, Icons.emoji_events_outlined);
-    final s = g.s, best = mvp(s.winner!, s.roles, s.alive, s.stats);
+    final s = g.s, best = mvp(s.winner!, s.roles, s.alive, s.stats, s.sheikh);
     return Stage(color: winStage(s.winner!), center: false, bottom: [
       Btn('${l.playAgain} · ${l.sameNew}', key: const Key('playAgain'), icon: Icons.replay, onTap: () {
         final n = g.playAgain();

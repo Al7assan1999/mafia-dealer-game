@@ -70,35 +70,9 @@ void main() {
   setUpAll(setUpHarness);
 
   group('Stats', () {
-    testWidgets('titles, the board with the minimum and the split per row, you highlighted, and the "what counts" line', (t) async {
-      final s = FakeServer()..statsAnswer = statsOf([row('u:1', 'Dareer', w: 6, g: 8, rank: 1), row('u:2', 'Sami', w: 4, g: 8, rank: 2, me: true), row('n:hokan', 'Hokan', w: 1, g: 2, q: false)]);
-      await signedIn(t, s);
-      await tapKey(t, 'stats');
-      await frames(t);
-      expect(find.byKey(const Key('title_best')), findsOneWidget);
-      expect(find.text('75% · 6 wins of 8'), findsOneWidget);
-      expect(find.byKey(const Key('title_doc')), findsNothing, reason: 'no holder, no card');
-      expect(find.text('Needs 3 games'), findsOneWidget);
-      expect(find.text('Mafia 2/3 · Citizen 4/5'), findsOneWidget);
-      expect(find.textContaining('One board for everyone'), findsOneWidget);
-      expect(s.statsAsked.last, 'source=all&days=0', reason: 'S13-1: no "Mine": one board');
-      expect(find.byKey(const Key('boardMine')), findsNothing);
-    });
+    // [S24] the board is now the points rating: s24_ui_test.dart tests it.
 
-    testWidgets('[S13-1] one board: the Online filter (1.2.1: with the old games), my rank shown even below the top, the 30-day filter', (t) async {
-      final s = FakeServer()..statsAnswer = statsOf([row('u:1', 'Dareer', w: 9, g: 12, rank: 1)], me: row('u:9', 'Sami', w: 3, g: 11, rank: 140, me: true));
-      await signedIn(t, s);
-      await tapKey(t, 'stats');
-      await frames(t);
-      expect(find.text('You: #140'), findsOneWidget);
-      expect(find.byKey(const Key('row_u:9')), findsOneWidget, reason: 'my own row under the top');
-      await tapKey(t, 'src_online');
-      await frames(t);
-      expect(s.statsAsked.last, 'source=online&days=0');
-      await tapKey(t, 'days_30');
-      await frames(t);
-      expect(s.statsAsked.last, 'source=online&days=30');
-    });
+    // [S24] the board is now the points rating: s24_ui_test.dart tests it.
 
     testWidgets('no games yet: a plain message, not an empty board', (t) async {
       await signedIn(t, FakeServer());
@@ -108,7 +82,7 @@ void main() {
     });
 
     testWidgets('a row opens the profile: win rate, best role, sides, killed most by, best partner, moments, recent games, Share', (t) async {
-      final s = FakeServer()..statsAnswer = statsOf([row('u:1', 'Dareer', w: 6, g: 8, rank: 1)]);
+      final s = FakeServer()..ranksAnswer = {...FakeServer().ranksAnswer, 'rows': [{'uid': '1', 'name': 'Dareer', 'rating': 1100, 'tier': 'silver', 'games': 8, 'wins': 6, 'me': false}]};
       s.playerAnswer = {'key': 'u:1', 'name': 'Dareer', 'userId': 'u1', 'games': 8, 'wins': 6, 'best': 'detective',
         'roles': {'mafia': [3, 2], 'doctor': [1, 1], 'detective': [2, 2], 'citizen': [2, 1]}, 'mafia': [3, 2], 'side': [5, 4],
         'nemesis': {'name': 'Hokan', 'userId': null, 'n': 2}, 'partner': {'name': 'Sami', 'userId': null, 'n': 3},
@@ -116,7 +90,7 @@ void main() {
       await signedIn(t, s);
       await tapKey(t, 'stats');
       await frames(t);
-      await tapKey(t, 'row_u:1');
+      await tapKey(t, 'row_1');
       await frames(t);
       expect(find.text('75%'), findsOneWidget);
       expect(find.text('Detective'), findsWidgets);
@@ -128,14 +102,7 @@ void main() {
       expect(find.byKey(const Key('shareProfile')), findsOneWidget);
     });
 
-    testWidgets('in Arabic the board mirrors and the split reads in Arabic', (t) async {
-      final s = FakeServer()..statsAnswer = statsOf([row('u:1', 'Dareer', rank: 1)]);
-      await signedIn(t, s, lang: 'ar');
-      await tapKey(t, 'stats');
-      await frames(t);
-      expect(find.text('مافيا 2/3 · مواطن 3/5'), findsOneWidget);
-      expect(Directionality.of(t.element(find.byKey(const Key('row_u:1')))), TextDirection.rtl);
-    });
+    // [S24] the board is now the points rating: s24_ui_test.dart tests it.
   });
 
   group('the old history', () {

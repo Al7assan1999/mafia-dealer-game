@@ -1,11 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:mafia_dealer/core/prefs.dart';
 import 'package:mafia_dealer/core/ui.dart';
+import 'package:mafia_dealer/features/stats/stats_common.dart';
 import 'package:mafia_dealer/l10n/app_localizations.dart';
 import 'package:mafia_dealer/state/account.dart';
 
-/// [S22, P2] "Your rank: #4 (up 2)" on the end screen of an online game that counts: the board's answer now, against
-/// the rank this phone saw last time. Nothing while unranked, or if the board can't be read.
+/// [S24, P1] my points from an online game, on its end screen: "+18 · Gold 1,214" (the server rated it as it saved it).
+/// Nothing for a game that isn't rated (casual, unfinished, or the server can't be read).
 class RankChange extends StatefulWidget {
   const RankChange({super.key, required this.account, required this.prefs, required this.gameId});
   final Account account;
@@ -16,7 +17,7 @@ class RankChange extends StatefulWidget {
 }
 
 class _RankChangeState extends State<RankChange> {
-  int? _now, _was;
+  Map<String, Object?>? _r;
 
   @override
   void initState() {
@@ -32,18 +33,18 @@ class _RankChangeState extends State<RankChange> {
 
   Future<void> _read() async {
     try {
-      final me = (await widget.account.stats())['me'] as Map?, r = me?['rank'] as int?, uid = '${widget.account.me?['id']}';
-      if (!mounted || r == null) return;
-      setState(() { _was = widget.prefs.lastRank(uid); _now = r; });
-      widget.prefs.setLastRank(uid, r);
-    } catch (_) { /* no board now: nothing to say */ }
+      final r = await widget.account.rankGame(widget.gameId);
+      if (mounted) setState(() => _r = r);
+    } catch (_) { /* not rated: nothing to say */ }
   }
 
   @override
   Widget build(BuildContext context) {
-    final l = L.of(context), r = _now, w = _was;
+    final l = L.of(context), r = _r;
     if (r == null) return const SizedBox.shrink();
-    final t = w == null || w == r ? l.rankNow(r) : w > r ? l.rankUp(w - r, r) : l.rankDown(r - w, r);
-    return Padding(padding: const EdgeInsets.only(top: 6), child: Text(t, key: const Key('rankChange'), textAlign: TextAlign.center, style: TextStyle(color: C.gold)));
+    final c = r['change'] as int, tier = tierName(l, r['tier'] as String);
+    final t = [l.rkChange(c > 0 ? '+$c' : '$c', tier, r['rating'] as int), if (r['result'] == 'left') l.rkLeft, if (r['placement'] == true) l.rkPlacement];
+    return Padding(padding: const EdgeInsets.only(top: 6), child: Text(t.join(' · '), key: const Key('rankChange'), textAlign: TextAlign.center,
+        style: TextStyle(color: c >= 0 ? C.gold : C.red2)));
   }
 }

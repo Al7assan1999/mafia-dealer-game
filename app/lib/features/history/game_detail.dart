@@ -24,10 +24,12 @@ class _GameDetailState extends State<GameDetail> {
     final st = game['stats'] as Map?, ps = (game['players'] as List).cast<Map>();
     if (st == null || game['winner'] == null) return null;
     var stats = Stats.fromJson(st); // [S22] the MVP by points, recomputed for old games too (T8)
-    // [Quin Q3] a game from before 1.5.0 kept no votes, kills or order: its record replays them
+    int? sheikh = game['sheikh'] as int?;
+    // [Quin Q3] an older game kept fewer facts: its record replays them. [S24, Quin Q6] always when there is one: the
+    // Godfather (his kills count +6) and the 1.7.0 facts, so History names the MVP the rating paid
     final rec = game['record'];
-    if (st['order'] == null && rec is Map) { final r = replay(rec); if (r.error == null) stats = r.state!.stats; }
-    return mvp(Winner.values.asNameMap()[winnerIn(game)] ?? Winner.citizens, [for (final p in ps) roleIn(p)], [for (final p in ps) p['alive'] == true], stats);
+    if (rec is Map) { final r = replay(rec); if (r.error == null) { stats = r.state!.stats; sheikh = r.state!.sheikh; } }
+    return mvp(Winner.values.asNameMap()[winnerIn(game)] ?? Winner.citizens, [for (final p in ps) roleIn(p)], [for (final p in ps) p['alive'] == true], stats, sheikh);
   }
 
   Map<String, Object?>? g;

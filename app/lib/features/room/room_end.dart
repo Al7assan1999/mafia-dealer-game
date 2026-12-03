@@ -12,7 +12,7 @@ extension _EndViews on _RoomScreenState {
     final roles = (rc['roles'] as List).map((x) => roleOf(x) ?? Role.citizen).toList(), alive = (rc['alive'] as List).cast<bool>();
     final st = rc['stats'] as Map;
     final stats = Stats.fromJson(st); // [S22] every list the MVP's points need (the Sniper's shots were missing)
-    final best = mvp(winner, roles, alive, stats), valid = c.room?['valid'];
+    final best = mvp(winner, roles, alive, stats, rc['sheikh'] as int?), valid = c.room?['valid']; // [S24] the Godfather's kills count +6
     return Stage(color: winStage(winner), center: false, bottom: [
       if (c.isHost) ...[
         if (c.room?['gameId'] != null) Row(children: [

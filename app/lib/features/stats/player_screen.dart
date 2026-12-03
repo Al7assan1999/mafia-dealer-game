@@ -29,10 +29,14 @@ class _PlayerState extends State<PlayerScreen> {
   String? error;
   bool none = false; // no counted games (yet)
   final _card = GlobalKey();
+  Map<String, Object?>? rank; // [S24] the points rating: all time, this season, the best role
 
   @override
   void initState() {
     super.initState();
+    if (widget.playerKey.startsWith('u:')) {
+      widget.account.rankPlayer(widget.playerKey.substring(2)).then((r) { if (mounted) setState(() => rank = r); }).catchError((Object _) {});
+    }
     // [1.2.1 hotfix] every game, all time, wherever it's opened from (it followed the board's filter from Stats)
     widget.account.player(widget.playerKey)
         .then((x) { if (mounted) setState(() => p = x); })
@@ -65,12 +69,35 @@ class _PlayerState extends State<PlayerScreen> {
           : x == null ? Center(child: CircularProgressIndicator(color: C.red2))
           : ListView(padding: const EdgeInsets.all(16), children: [
               RepaintBoundary(key: _card, child: Container(color: C.bg, child: _card_(l, x))),
+              if (_rank(l) case final w?) Padding(padding: const EdgeInsets.only(top: 12), child: w),
               // [1.1.1 hotfix] from a game in History too: add them, accept them, invite them (it was only on an empty profile)
               if (!widget.account.signedIn) const SizedBox.shrink()
               else if (_who ?? (x['card'] is Map ? Person(Map<String, Object?>.from(x['card'] as Map)) : null) case final f?)
                 Padding(padding: const EdgeInsets.only(top: 12), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: _actions(l, f))),
               ..._rest(l, x),
             ]),
+    );
+  }
+
+  /// [S24] the rating on a profile: tier and points (all time and this season), and the best role from 5 games (§10.2)
+  Widget? _rank(L l) {
+    final r = rank;
+    if (r == null) return null;
+    final all = Map<String, Object?>.from(r['all'] as Map), now = Map<String, Object?>.from(r['season'] as Map), best = r['bestRole'] as String?;
+    Widget cell(String label, Map<String, Object?> x, String key) => Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(label.toUpperCase(), style: capStyle.copyWith(fontSize: 11.5)),
+          Text('${x['rating']}', key: Key(key), style: head.copyWith(fontSize: 22)),
+          Text(tierName(l, x['tier'] as String), style: TextStyle(color: tierColor(x['tier'] as String), fontWeight: FontWeight.w700, fontSize: 12)),
+        ]));
+    return Container(
+      key: const Key('rankCard'), padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(color: C.card, border: Border.all(color: tierColor(all['tier'] as String)), borderRadius: BorderRadius.circular(C.p.radius)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [cell(l.rkAllTime, all, 'rankAll'), cell(l.rkSeason, now, 'rankSeason')]),
+        const SizedBox(height: 8),
+        Text(best == null ? l.rkNoBestRole : '${l.rkBestRole}: ${rateRoleName(l, best)}', key: const Key('bestRole'),
+            style: TextStyle(color: best == null ? C.dim : C.text, fontSize: 13)),
+      ]),
     );
   }
 

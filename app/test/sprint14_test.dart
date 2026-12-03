@@ -15,7 +15,7 @@ import 'driver.dart';
 import 'fake_server.dart';
 import 'harness.dart';
 import 'online_test.dart' show frames, openRoom, roomMsg, view;
-import 'sprint8_test.dart' show FakeInstaller, row, signedIn, statsOf;
+import 'sprint8_test.dart' show FakeInstaller, signedIn;
 
 Map<String, Object?> rel(String v, int b, String day, List<String> pts) => {'tag_name': 'v$v-b$b', 'published_at': '${day}T10:00:00Z', 'body': pts.map((p) => '- $p').join('\n')};
 
@@ -40,7 +40,7 @@ void main() {
   // ---------------------------------------------------------------- S14-3: Home
   testWidgets('S14-3: Home as the old app: three tiles, the best player (a tap opens Player Stats), the version row', (t) async {
     BestLine.read = false;
-    final s = FakeServer()..statsAnswer = statsOf([row('u:1', 'Dareer', w: 5, g: 6, rank: 1)]);
+    final s = FakeServer()..ranksAnswer = {...FakeServer().ranksAnswer, 'rows': [{'uid': '1', 'name': 'Dareer', 'rating': 1370, 'tier': 'gold', 'games': 12, 'wins': 8, 'me': false}]};
     await signedIn(t, s);
     await frames(t, 4);
     for (final k in ['history', 'stats', 'howToPlay', 'bell', 'friends', 'settings']) { // [S15-1] the 0.4.6 top row // the version row needs an updater (sprint13_test checks it)
@@ -48,10 +48,10 @@ void main() {
     }
     expect(find.byKey(const Key('homeLang')), findsNothing, reason: '[S15-1] language and look are in Settings');
     await t.ensureVisible(find.byKey(const Key('bestLine')));
-    expect(find.text('Best player: Dareer · 83%'), findsOneWidget);
+    expect(find.text('Best player: Dareer · 1370'), findsOneWidget);  // [S24] the top of the points board
     await tapKey(t, 'bestLine');
     await frames(t, 4);
-    expect(find.text('Dareer'), findsWidgets, reason: 'Player Stats opened');
+    expect(find.text('Dareer'), findsWidgets, reason: 'the board opened');
   });
 
   testWidgets('S14-3 / S15: a guest has the three tiles too, no best player; Sign in and the gear at the top', (t) async {

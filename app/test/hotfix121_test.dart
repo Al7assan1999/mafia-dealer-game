@@ -6,27 +6,12 @@ import 'driver.dart';
 import 'fake_server.dart';
 import 'harness.dart';
 import 'online_test.dart' show frames;
-import 'sprint8_test.dart' show row, signedIn, statsOf;
+import 'sprint8_test.dart' show signedIn;
 
 void main() {
   setUpAll(setUpHarness);
 
-  testWidgets('Stats: no Old filter; a row opens the same profile whatever the board shows', (t) async {
-    final s = FakeServer()..statsAnswer = statsOf([row('u:1', 'Dareer', rank: 1)]);
-    await signedIn(t, s);
-    await tapKey(t, 'stats');
-    await frames(t);
-    expect(find.byKey(const Key('src_old')), findsNothing);
-    expect(find.byKey(const Key('src_online')), findsOneWidget);
-    await tapKey(t, 'src_wifi');
-    await frames(t);
-    await tapKey(t, 'days_30');
-    await frames(t);
-    expect(s.statsAsked.last, 'source=wifi&days=30');
-    await tapKey(t, 'row_u:1');
-    await frames(t);
-    expect(s.playerAsked.last, 'key=u%3A1&source=all&days=0', reason: 'as from History: every game, all time');
-  });
+  // [S24] the board is now the points rating: s24_ui_test.dart tests it.
 
   testWidgets('History: two tabs; old games I played sit with the online ones by date, marked, and open their page', (t) async {
     final s = FakeServer()

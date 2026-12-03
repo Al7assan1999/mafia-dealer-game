@@ -37,6 +37,12 @@ class FakeServer {
   // Sprint 8: what the stats and old-history endpoints answer (tests fill them in)
   Map<String, Object?> statsAnswer = {'board': [], 'me': null, 'minGames': 3, 'games': 0, 'titles': {'best': null, 'mafia': null, 'det': null, 'doc': null, 'first': null}};
   Map<String, Object?>? playerAnswer;
+  // [S24] the points rating: the board, a profile's rating, the best per role, my change in a game (null: not rated)
+  final ranksAsked = <String>[];
+  Map<String, Object?> ranksAnswer = {'mode': '*', 'season': '2027-01', 'rows': [], 'me': {'rating': 1000, 'tier': 'silver', 'games': 0, 'wins': 0, 'toGo': 10}};
+  Map<String, Object?> rankPlayerAnswer = {'all': {'rating': 1000, 'tier': 'silver', 'games': 0, 'wins': 0}, 'season': {'season': '2027-01', 'rating': 1000, 'tier': 'silver', 'games': 0}, 'roles': [], 'bestRole': null};
+  Map<String, Object?> rankRolesAnswer = {'roles': {}};
+  Map<String, Object?>? rankGameAnswer;
   final statsAsked = <String>[], playerAsked = <String>[]; // the query strings
   Object importAnswer = {'found': 0, 'imported': 0, 'duplicates': 0, 'broken': 0, 'waiting': 0}; // or an error code string
   List<Map<String, Object?>> oldPlayers = []; // [S12-1] GET /v1/legacy/players (the admin's Old players)
@@ -240,6 +246,10 @@ class FakeServer {
       return ok({'status': 'pending'});
     }
     if (path == '/v1/stats') { statsAsked.add(r.url.query); return ok(statsAnswer); }
+    if (path == '/v1/ranks') { ranksAsked.add(r.url.query); return ok(ranksAnswer); }
+    if (path == '/v1/ranks/roles') return ok(rankRolesAnswer);
+    if (path.startsWith('/v1/ranks/player/')) return ok(rankPlayerAnswer);
+    if (path.startsWith('/v1/ranks/game/')) return rankGameAnswer == null ? err(404, 'not_found') : ok(rankGameAnswer!);
     if (path == '/v1/stats/player') playerAsked.add(r.url.query);
     if (path == '/v1/stats/player') return playerAnswer == null ? err(404, 'not_found') : ok(playerAnswer!);
     if (path == '/v1/legacy/players' && m == 'GET') return admin == me ? ok({'players': oldPlayers}) : err(403, 'forbidden');

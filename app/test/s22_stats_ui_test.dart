@@ -2,12 +2,9 @@
 // ranked"), the best role that needs 5 games, the MVP's reason by points (end screen and History), "Your rank: #2 (up 1)",
 // and the host's "Continue anyway" after 30 s of waiting (the room no longer looks for silent phones by itself).
 import 'package:flutter/material.dart' hide Action;
-import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mafia_dealer/core/auth.dart';
 import 'package:mafia_dealer/core/ui.dart';
-import 'package:mafia_dealer/features/room/rank_change.dart';
-import 'package:mafia_dealer/l10n/app_localizations.dart';
 import 'package:mafia_dealer/l10n/app_localizations_ar.dart';
 import 'package:mafia_dealer/l10n/app_localizations_en.dart';
 import 'package:mafia_engine/mafia_engine.dart';
@@ -22,22 +19,7 @@ import 'sprint8_test.dart' show row, signedIn, statsOf;
 void main() {
   setUpAll(setUpHarness);
 
-  testWidgets('the board shows the adjusted rate with its games, "Provisional" for 5-9 games, why, and my games to go', (t) async {
-    final s = FakeServer()..statsAnswer = statsOf([
-        {...row('u:1', 'Dareer', w: 40, g: 70, rank: 1), 'r': 0.578, 'prov': false},
-        {...row('u:2', 'Halawy', w: 4, g: 5, rank: 2), 'r': 0.64, 'prov': true},
-        {...row('u:3', 'Sami', w: 3, g: 3, q: false, me: true), 'r': 0.65, 'prov': false},
-      ], min: 5);
-    await signedIn(t, s);
-    await tapKey(t, 'stats');
-    await frames(t);
-    expect(t.widget<Text>(find.byKey(const Key('rate_u:1'))).data, '58%', reason: 'the adjusted rate, not 57%');
-    expect(find.text('40/70 wins'), findsOneWidget, reason: 'the games next to the rate');
-    expect(find.byKey(const Key('prov_u:2')), findsOneWidget);
-    expect(find.byKey(const Key('prov_u:1')), findsNothing);
-    expect(t.widget<Text>(find.byKey(const Key('rate_u:3'))).data, '2 more games to be ranked');
-    expect(t.widget<Text>(find.byKey(const Key('boardNote'))).data, contains("a short streak doesn't beat a long record"));
-  });
+  // [S24] the board is now the points rating: s24_ui_test.dart tests it.
 
   testWidgets('my own profile under 5 games says how many to go; a best role with under 5 games in it says so', (t) async {
     final s = FakeServer()..statsAnswer = statsOf([{...row('u:3', 'Sami', w: 3, g: 3, q: false, me: true), 'r': 0.65}], min: 5);
@@ -45,10 +27,10 @@ void main() {
     final me = 'u:${app.account.me!['id']}';
     s.playerAnswer = {'key': me, 'name': 'Sami', 'userId': app.account.me!['id'], 'games': 3, 'wins': 3, 'best': 'mafia', 'best1': 'mafia', 'bestOk': false, 'minGames': 5,
       'roles': {'mafia': [3, 3]}, 'mafia': [3, 3], 'side': [0, 0], 'nemesis': null, 'partner': null, 'moments': {'saves': 0, 'caught': 0, 'killed': 0, 'out': 0}, 'form': [true, true, true], 'card': null};
-    s.statsAnswer = statsOf([{...row(me, 'Sami', w: 3, g: 3, q: false, me: true), 'r': 0.65}], min: 5);
+    s.ranksAnswer = {...s.ranksAnswer, 'rows': [{'uid': app.account.me!['id'], 'name': 'Sami', 'rating': 1010, 'tier': 'silver', 'games': 3, 'wins': 3, 'me': true}]};
     await tapKey(t, 'stats');
     await frames(t);
-    await tapKey(t, 'row_$me');
+    await tapKey(t, 'row_${app.account.me!['id']}');
     await frames(t);
     expect(t.widget<Text>(find.byKey(const Key('moreToRank'))).data, '2 more games to be ranked');
     expect(find.text('5 games in one role to count'), findsOneWidget, reason: 'Mafia 3 of 3 is not a best role yet');
@@ -61,10 +43,10 @@ void main() {
       ...night({0: 5, 2: 2, 3: 0, 4: 0, 5: 0}), const Action.startDay(), const Action.decide(0)], 'end', 0);
     expect(g.s.winner, Winner.citizens);
     await t.pump();
-    expect(find.text('caught 1 Mafia (+3)'), findsOneWidget, reason: 'the Detective: a catch, and alive (+1, left out of the line)');
-    final b = mvp(Winner.citizens, [Role.detective, Role.mafia, Role.citizen], [true, false, true], Stats(caught: [(0, 1)], votes: [(0, 1)]))!;
-    expect(mvpWhy(LEn(), b), 'caught 1 Mafia (+3), 1 right vote (+2)');
-    expect(mvpWhy(LAr(), b), 'كشف واحدًا من المافيا (+3)، تصويت صحيح (+2)');
+    expect(find.text('caught 1 Mafia (+5)'), findsOneWidget, reason: '[S24] his §9: a Mafia found (+5); the Godfather\'s check costs nothing');
+    const b = (seat: 0, why: 'points', n: 9, parts: [(k: 'caught', n: 1, pts: 5), (k: 'votes', n: 1, pts: 4)]);
+    expect(mvpWhy(LEn(), b), 'caught 1 Mafia (+5), 1 right vote (+4)');
+    expect(mvpWhy(LAr(), b), 'كشف واحدًا من المافيا (+5)، تصويت صحيح (+4)');
     expect(mvpWhy(LEn(), (seat: 0, why: 'last', n: null, parts: null)), 'Stayed in the longest');
     // [Quin Q17] Arabic counts: the dual, 3-10, and 11 on
     expect([LAr().moreToRank(1), LAr().moreToRank(2), LAr().moreToRank(3), LAr().moreToRank(11)],
@@ -97,33 +79,20 @@ void main() {
     expect(find.text('Everyone is still connected. Give them a moment.'), findsOneWidget);
   });
 
-  testWidgets('P2: after a game that counts, "Your rank: #2 (up 1)" against the rank this phone saw last', (t) async {
-    final s = FakeServer()..statsAnswer = statsOf([{...row('u:1', 'Dareer', w: 9, g: 12, rank: 1), 'r': .6}, {...row('u:2', 'Sami', w: 6, g: 11, rank: 2, me: true), 'r': .55}], min: 5);
-    final app = await signedIn(t, s);
-    final uid = '${app.account.me!['id']}';
-    app.prefs.setLastRank(uid, 3);
-    await t.pumpWidget(MaterialApp(theme: noir(), supportedLocales: L.supportedLocales,
-        localizationsDelegates: const [L.delegate, GlobalMaterialLocalizations.delegate, GlobalWidgetsLocalizations.delegate, GlobalCupertinoLocalizations.delegate],
-        home: Scaffold(body: RankChange(account: app.account, prefs: app.prefs, gameId: 'g1'))));
-    await frames(t);
-    expect(t.widget<Text>(find.byKey(const Key('rankChange'))).data, 'Your rank: #2 (up 1)');
-    expect(app.prefs.lastRank(uid), 2);
-    expect(app.prefs.lastRank('someone-else'), isNull, reason: '[Quin Q17] per account, not per phone');
-  });
+  // [S24] P1 replaces "Your rank: #2 (up 1)": "+18 · Gold 1214" (s24_ui_test.dart).
 
   testWidgets('Arabic, a small phone, large text: the board with "Provisional" and History\'s MVP line fit', (t) async {
     final s = FakeServer()
-      ..statsAnswer = statsOf([{...row('u:1', 'دارير', w: 40, g: 70, rank: 1), 'r': .578}, {...row('u:2', 'حلاوي', w: 4, g: 5, rank: 2), 'r': .64, 'prov': true},
-        {...row('u:3', 'سامي', w: 3, g: 3, q: false, me: true), 'r': .65}], min: 5)
+      ..ranksAnswer = {'mode': '*', 'season': '2027-01', 'rows': [{'uid': '1', 'name': 'دارير', 'rating': 1370, 'tier': 'gold', 'games': 70, 'wins': 40, 'me': false},
+        {'uid': '2', 'name': 'حلاوي', 'rating': 1100, 'tier': 'silver', 'games': 12, 'wins': 7, 'me': false}], 'me': {'rating': 1010, 'tier': 'silver', 'games': 3, 'wins': 3, 'toGo': 7}}
       ..games = [{'id': 'n1', 'winner': 'citizens', 'days': 2, 'valid': true, 'playedAt': 300, 'seat': 0, 'role': 'doctor', 'alive': true, 'players': 5,
         'names': ['سامي', 'أ', 'ب', 'ج', 'د'], 'mvp': {'seat': 1, 'name': 'أ', 'why': 'points', 'n': 8, 'parts': [{'k': 'caught', 'n': 2, 'pts': 6}, {'k': 'votes', 'n': 1, 'pts': 2}]}}];
     await launch(t, server: s, tokens: MemoryTokens()..t = s.user('Sami'), lang: 'ar', size: const Size(320, 568), text: 1.3);
     await t.scrollUntilVisible(find.byKey(const Key('stats')), 200, scrollable: find.byType(Scrollable).first);
     await tapKey(t, 'stats');
     await frames(t);
-    await t.scrollUntilVisible(find.byKey(const Key('rate_u:3')), 200, scrollable: find.byType(Scrollable).last);
-    expect(find.byKey(const Key('prov_u:2')), findsOneWidget);
-    expect(t.widget<Text>(find.byKey(const Key('rate_u:3'))).data, contains('لتدخل الترتيب'));
+    expect(t.widget<Text>(find.byKey(const Key('tier_1'))).data, 'ذهبي');
+    expect(t.widget<Text>(find.byKey(const Key('myToGo'))).data, contains('لتدخل الترتيب'));
     await t.tap(find.byType(BackButton));
     await frames(t);
     await t.scrollUntilVisible(find.byKey(const Key('history')), 200, scrollable: find.byType(Scrollable).first);

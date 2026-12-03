@@ -1,5 +1,5 @@
-// [S14-3 / his #3] Home's trophy line as the old app: "Best player: Dareer · 83%", under the three tiles. From the one
-// board (signed in), read once per start and kept, with the Game History count. [BA P2] a tap opens Player Stats.
+// [S14-3 / his #3] Home's trophy line as the old app, under the three tiles. [S24] the top of the points board (all modes,
+// all time): "Best player: Farouq · 1370", read once per start and kept, with the Game History count. A tap opens the board.
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:mafia_dealer/core/prefs.dart';
@@ -27,8 +27,8 @@ class _BestLineState extends State<BestLine> {
   Future<void> _read() async {
     final a = widget.account, p = widget.prefs;
     try {
-      final titles = (await a.stats())['titles'], best = titles is Map ? titles['best'] : null;
-      p.homeBest = best is Map ? jsonEncode({'n': best['name'], 'r': best['r']}) : '';
+      final rows = (await a.ranks(season: 'all'))['rows'] as List, best = rows.isEmpty ? null : rows.first as Map;
+      p.homeBest = best == null ? '' : jsonEncode({'n': best['name'], 'rating': best['rating']});
       p.homeGames = (await a.games()).length;
     } catch (_) {} // offline: the kept line stays
   }
@@ -43,7 +43,8 @@ class _BestLineState extends State<BestLine> {
         child: Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
           Icon(Icons.emoji_events_outlined, color: C.gold, size: 20),
           const SizedBox(width: 10),
-          Flexible(child: Text('${l.bestNow(b['n'] as String)} · ${((b['r'] as num) * 100).round()}%',
+          // a line kept by 1.6.x (a win rate, 'r') shows until the first read
+          Flexible(child: Text('${l.bestNow(b['n'] as String)} · ${b['rating'] ?? '${((b['r'] as num) * 100).round()}%'}',
               style: TextStyle(color: C.gold, fontWeight: FontWeight.w700, fontSize: 14.5))),
         ]))));
   }
