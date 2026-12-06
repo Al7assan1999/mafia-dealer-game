@@ -173,6 +173,12 @@ class _ChatState extends State<ChatScreen> {
     ));
   }
 
+  /// 1.7.2: a reaction says who made it: "😂 Sami, you"; from four people on, the first two and the rest counted
+  String _reactors(L l, String emoji, List<int> cns) {
+    final names = [for (final cn in cns) if (cn != c.myCn) nameOf(cn), if (cns.contains(c.myCn)) l.you]; // me last
+    return '$emoji ${names.length > 3 ? '${names.take(2).join(', ')} +${names.length - 2}' : names.join(', ')}';
+  }
+
   Widget _bubble(L l, Map<String, Object?> m, {String? cid}) {
     final mine = m['from'] == c.myCn;
     final reply = m['reply'] == null ? null : c.chat[m['reply'] as int];
@@ -193,7 +199,7 @@ class _ChatState extends State<ChatScreen> {
           Text(cid == null ? l.edited : failed ? l.notSent : l.sending, key: cid == null ? null : Key('state_$cid'),
               style: TextStyle(fontSize: 11, color: failed ? const Color(0xFFFFD0C8) : (mine ? C.priText : C.altText).withValues(alpha: .7))),
         if (rx.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Wrap(spacing: 4, children: [
-          for (final e in rx) Text('${reactions[int.parse('${e.key}')]} ${(e.value as List).length}', style: TextStyle(fontSize: 12, color: mine ? C.priText : C.altText)),
+          for (final e in rx) Text(_reactors(l, reactions[int.parse('${e.key}')], (e.value as List).cast<int>()), style: TextStyle(fontSize: 12, color: mine ? C.priText : C.altText)),
         ])),
       ]),
     );

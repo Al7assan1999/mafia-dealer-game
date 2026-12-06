@@ -22,6 +22,7 @@ import 'package:mafia_dealer/features/offline/role_card.dart';
 import 'package:mafia_dealer/features/offline/setup_screen.dart';
 import 'package:mafia_dealer/features/room/buzz.dart';
 import 'package:mafia_dealer/features/room/rank_change.dart';
+import 'package:mafia_dealer/features/room/roles_card.dart';
 import 'package:mafia_dealer/features/safety/safety.dart';
 import 'package:mafia_dealer/features/wifi/lan.dart';
 import 'package:mafia_dealer/state/account.dart';
@@ -296,6 +297,9 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
             // [1.1.1 hotfix] as the old app: the role card again mid-game (hold to see, then Got it)
             if (v case final view? when roleOf(view['role']) != null && view['phase'] != 'deal' && view['phase'] != 'end')
               IconButton(key: const Key('myRole'), tooltip: l.yourRole, icon: Icon(Icons.badge_outlined, color: C.mute), onPressed: () => _myRole(view)),
+            // 1.7.2: a player who is out: who was who, behind a hold (not always on show)
+            if (v case final view? when view['roles'] != null && view['phase'] != 'deal' && view['phase'] != 'end')
+              IconButton(key: const Key('allRoles'), tooltip: l.roles, icon: Icon(Icons.groups_outlined, color: C.mute), onPressed: () => _allRoles(view)),
             if (c.view != null && !c.isHost) IconButton(key: const Key('buzz'), tooltip: l.buzz, icon: Icon(Icons.campaign_outlined, color: C.mute), onPressed: _h(() { c.send({'t': 'buzz'}); _flash(l.buzzSent); })),
             if (c.view != null && c.isHost) IconButton(key: const Key('ping'), tooltip: l.ping, icon: Icon(Icons.notifications_active_outlined, color: C.mute), onPressed: _h(() { c.send({'t': 'ping'}); _flash(l.pingSent); })),
             if (c.room != null && c.view == null && c.bye == null)
@@ -392,6 +396,16 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
         isFramer: fr == me, framer: fr != null && fr != me ? _name(fr) : null,
         isSilencer: sl == me, silencer: sl != null && sl != me ? _name(sl) : null,
         done: l.gotIt, onDone: () { _roleRoute = null; Navigator.of(ctx).pop(); }))));
+  }
+
+  /// 1.7.2: who was who for a player who is out, on its own page (hold to see, then Got it); closes with the step like my role
+  void _allRoles(Map<String, Object?> view) {
+    final roles = view['roles'] as List?;
+    if (roles == null) return;
+    _roleAt = _stepOf(view);
+    Navigator.of(context).push(_roleRoute = MaterialPageRoute(builder: (ctx) => Scaffold(appBar: AppBar(), body: RolesCard(
+        names: [for (var i = 0; i < roles.length; i++) _name(i)], roles: [for (final r in roles) roleOf(r)],
+        onDone: () { _roleRoute = null; Navigator.of(ctx).pop(); }))));
   }
 
   /// the option picked on a night or vote screen (the views live in the part files)

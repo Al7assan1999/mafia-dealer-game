@@ -59,7 +59,8 @@ void main() {
     expect(find.byKey(const Key('voteBoard')), findsOneWidget);
     expect(find.text('VOTES SO FAR'), findsOneWidget);
     expect(find.descendant(of: find.byKey(const Key('voteBoard')), matching: find.text('P3')), findsWidgets);
-    expect(find.text('Mafia'), findsWidgets, reason: 'Ghost view: every role');
+    expect(find.byKey(const Key('rolesBtn')), findsOneWidget, reason: 'Ghost view: the roles are one tap away (1.7.2: hold, then Got it)');
+    expect(find.text('Mafia'), findsNothing, reason: 'and not on show');
   });
 
   testWidgets('#4 a buzz is a quiet line under the title, not a toast over the buttons; ten buzzes are one line', (t) async {

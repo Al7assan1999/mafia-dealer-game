@@ -49,7 +49,8 @@ extension _PlayViews on _RoomScreenState {
     if (role == null) return Stage(card: true, foot: _foot(L.of(context)), children: [Big(l.waitHost)]);
     if (meReady) {
       return Stage(card: true, foot: _foot(L.of(context)), bottom: start, children: [
-        Icon(roleIcon(role), color: roleColor(role), size: 56), const SizedBox(height: 12),
+        // 1.7.2: the same lock as every waiting screen: your role's icon here told the phone next to yours what you are
+        Icon(Icons.lock_outline, color: C.mute, size: 48), const SizedBox(height: 14),
         Big(l.readyN(ms.where((m) => m['ready'] == true).length, ms.where((m) => m['seat'] != null).length)),
       ]);
     }
@@ -268,11 +269,8 @@ extension _PlayViews on _RoomScreenState {
       _progress(l, view),
       // [1.1.1 hotfix] out (the host too): the vote as it comes in, open or secret
       if (view['board'] != null) _board(l, view, title: l.liveVotes),
-      if (roles != null) Padding(padding: const EdgeInsets.only(top: 18), child: Sec(title: l.roles, child: Column(children: [
-        for (var i = 0; i < roles.length; i++)
-          if (roleOf(roles[i]) case final r?)
-            Row(children: [Expanded(child: Text(_name(i))), Text(roleName(l, r), style: TextStyle(color: roleColor(r)))]),
-      ]))),
+      // 1.7.2: who was who is one tap away (hold, then Got it), not on show for the phone next to this one
+      if (roles != null) Padding(padding: const EdgeInsets.only(top: 18), child: Btn(l.roles, key: const Key('rolesBtn'), ghost: true, icon: Icons.groups_outlined, onTap: () => _allRoles(view))),
     ]);
   }
 

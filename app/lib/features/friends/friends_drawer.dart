@@ -64,7 +64,11 @@ class _FriendsTabState extends State<FriendsTab> {
                   child: Column(mainAxisSize: MainAxisSize.min, children: [
                     Badge(isLabelVisible: reqs > 0, smallSize: 9, backgroundColor: C.red2, child: Icon(Icons.people_alt_outlined, color: C.text, size: 22)),
                     for (final f in online.take(3)) Padding(padding: const EdgeInsets.only(top: 6), child: AvatarView.of(a.api, f, size: 28, online: true)),
-                    if (online.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text('${online.length}', key: const Key('onlineCount'), style: TextStyle(color: C.green, fontSize: 12, fontWeight: FontWeight.w700))),
+                    // 1.7.2: online (green) out of all friends (grey), so the tab says how many friends there are
+                    if (a.friends.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text.rich(key: Key(online.isNotEmpty ? 'onlineCount' : 'friendsTotal'), textDirection: TextDirection.ltr, TextSpan(children: [
+                      if (online.isNotEmpty) TextSpan(text: '${online.length}', style: TextStyle(color: C.green, fontWeight: FontWeight.w700)),
+                      TextSpan(text: online.isNotEmpty ? '/${a.friends.length}' : '${a.friends.length}', style: TextStyle(color: C.mute, fontWeight: FontWeight.w700)),
+                    ]), style: const TextStyle(fontSize: 12))),
                   ]),
                 ),
               ),
