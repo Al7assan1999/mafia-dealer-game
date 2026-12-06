@@ -54,8 +54,25 @@ describe('rating a game (his §5–§7)', () => {
     const s = ended(['mafia', 'citizen', 'citizen', 'doctor'], 'citizens', [false, true, true, true]);
     const { ratings } = rateAll([game(s, ['a', 'b', 'c', 'd'], Date.UTC(2026, 11, 31, 20)), game(s, ['a', 'b', 'c', 'd'], Date.UTC(2027, 0, 1, 1))]);
     const b = (season: string) => ratings.find(r => r.uid === 'b' && r.mode === '*' && r.season === season)!.rating;
-    expect([b('2026-12'), b('2027-01'), b('all')]).toEqual([1022, 1022, 1044]);  // 11 x 1.5 placement + the MVP's 5, twice
+    expect([b('2026-12'), b('2027-01'), b('all')]).toEqual([1022, 1022, 1022]);  // 11 x 1.5 placement + the MVP's 5, twice; all time is the best season, not 1044
     expect(seasonOf(Date.UTC(2027, 0, 1, 1))).toBe('2027-01');
+  });
+
+  it('all time = the best season-end rating, never a sum: a bad season does not lower it, a better one raises it (live and recalculated)', async () => {
+    const us = await Promise.all(['Sa', 'Sb', 'Sc', 'Sd'].map(h => account(h + Math.random().toString(36).slice(2, 6))));
+    const win = ended(['mafia', 'citizen', 'citizen', 'doctor'], 'citizens', [false, true, true, true]), lose = ended(['mafia', 'citizen', 'citizen', 'doctor'], 'mafia', [true, true, true, true]);
+    const ids = us.map(u => u.id), db = DB();
+    const plan = [[win, Date.UTC(2026, 11, 5)], [lose, Date.UTC(2027, 0, 5)], [win, Date.UTC(2027, 1, 5)]] as const;
+    const read = async (uid: string) => Object.fromEntries((await db.prepare(`SELECT season, rating, games FROM ratings WHERE uid = ? AND mode = '*'`).bind(uid).all<any>()).results.map((r: any) => [r.season, [r.rating, r.games]]));
+    const live: Record<string, number[]>[] = [];
+    for (const [i, [s, at]] of plan.entries()) { await rateGame(db, game(s, ids, at, [], `g${i}`), 1); live.push(await read(ids[1])); }
+    const pure = rateAll(plan.map(([s, at], i) => game(s, ids, at, [], `g${i}`))).ratings.filter(r => r.uid === ids[1] && r.mode === '*');
+    // b (a winner): Dec up, Jan down, Feb up again; all time follows the highest season rating only
+    expect(live[0]['all'][0]).toBe(live[0]['2026-12'][0]);
+    expect(live[1]['all'][0]).toBe(live[1]['2026-12'][0]);  // January's loss does not pull it down
+    expect(live[1]['2027-01'][0]).toBeLessThan(1000);
+    expect(live[2]['all']).toEqual([Math.max(live[2]['2026-12'][0], live[2]['2027-01'][0], live[2]['2027-02'][0]), 3]);  // games stay a total
+    expect(pure.find(r => r.season === 'all')!.rating).toBe(live[2]['all'][0]);  // the recalculation agrees with the live rating
   });
 });
 

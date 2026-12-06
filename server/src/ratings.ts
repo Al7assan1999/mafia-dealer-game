@@ -47,7 +47,7 @@ function inserts(db: D1Database, sql: (rows: string) => string, width: number, r
 /** The statements that add (sign 1) or take back (sign −1) these changes: the four ratings each (mode and all modes,
  *  season and all time) and the per-role numbers; adding also writes the audit rows, taking back deletes them. */
 function writes(db: D1Database, rows: ChangeRow[], sign: 1 | -1) {
-  const won = (r: ChangeRow) => (r.result === 'win' ? sign : 0);
+  const won = (r: ChangeRow) => (r.result === 'win' ? sign : 0), uids = [...new Set(rows.map(r => r.uid))];
   const keys = rows.flatMap(r => [[r.uid, r.mode, r.season], [r.uid, '*', r.season], [r.uid, r.mode, 'all'], [r.uid, '*', 'all']]
     .map(k => [...k, RATING.start + sign * r.change, sign, won(r)]));
   return [
@@ -55,6 +55,11 @@ function writes(db: D1Database, rows: ChangeRow[], sign: 1 | -1) {
       : rows.length ? [db.prepare('DELETE FROM rating_changes WHERE game_id = ?').bind(rows[0].game_id)] : []),
     ...inserts(db, v => `INSERT INTO ratings (uid, mode, season, rating, games, wins) VALUES ${v}
       ON CONFLICT (uid, mode, season) DO UPDATE SET rating = rating + excluded.rating - ${RATING.start}, games = games + excluded.games, wins = wins + excluded.wins`, 6, keys),
+    // All time = the best season only (never a sum): the highest season rating the account has held, per mode and over all
+    // modes. The 'all' row's games and wins above stay running totals (placement and the board's minimum read them).
+    ...uids.length ? [db.prepare(`UPDATE ratings SET rating = COALESCE((SELECT MAX(x.rating) FROM ratings x
+      WHERE x.uid = ratings.uid AND x.mode = ratings.mode AND x.season != 'all'), rating) WHERE season = 'all' AND uid IN (${
+      uids.map(() => '?').join(',')})`).bind(...uids)] : [],
     ...inserts(db, v => `INSERT INTO role_stats (uid, role, games, wins, perf) VALUES ${v}
       ON CONFLICT (uid, role) DO UPDATE SET games = games + excluded.games, wins = wins + excluded.wins, perf = perf + excluded.perf`, 5,
       rows.map(r => [r.uid, r.role, sign, won(r), sign * r.perf])),
@@ -145,6 +150,10 @@ export function rateAll(games: RatedGame[]) {
     }
     rows.push(...ch);
   }
+  // all time = the highest season rating the account reached (never a sum of seasons); games and wins stay totals
+  const best = new Map<string, number>();
+  for (const x of ratings.values()) if (x.season !== 'all') best.set(`${x.uid}|${x.mode}`, Math.max(best.get(`${x.uid}|${x.mode}`) ?? 0, x.rating));
+  for (const x of ratings.values()) if (x.season === 'all') x.rating = best.get(`${x.uid}|${x.mode}`) ?? x.rating;
   return { rows, ratings: [...ratings.values()] };
 }
 
