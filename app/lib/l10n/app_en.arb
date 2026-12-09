@@ -308,6 +308,28 @@
       }
     }
   },
+  "hCoverKill": "Mafia attacked {a}; the Bodyguard {b} took the hit and died",
+  "@hCoverKill": {
+    "placeholders": {
+      "a": {
+        "type": "String"
+      },
+      "b": {
+        "type": "String"
+      }
+    }
+  },
+  "hCoverSaved": "Mafia attacked {a}; the Bodyguard {b} took the hit and the Doctor saved {b}",
+  "@hCoverSaved": {
+    "placeholders": {
+      "a": {
+        "type": "String"
+      },
+      "b": {
+        "type": "String"
+      }
+    }
+  },
   "hSkip": "Mafia skipped the kill",
   "hNoMafia": "The Mafia did not choose",
   "hOut": "{n} voted out",
@@ -1544,6 +1566,11 @@
   "fbEmptyBox": "Nothing in the box",
   "fbMarkDone": "Mark done (tells the player)",
   "fbMarkedDone": "Done. The player was told.",
+  "fbReplyHint": "Reply to the player",
+  "fbReplySend": "Send reply (tells the player)",
+  "fbReplySent": "Reply sent. The player was told.",
+  "fbReplyFrom": "Reply from the team",
+  "fbReplyYours": "Your reply",
   "fbDelete": "Delete",
   "fbDeleteQ": "Delete this one?",
   "fbOpenGame": "Open the game",

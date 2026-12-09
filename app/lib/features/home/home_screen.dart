@@ -137,7 +137,7 @@ class _HomeBody extends StatelessWidget {
     } else if (kind == 'update') {
       await updater?.check(force: true); // the card on Home has Update
       return;
-    } else if (kind == 'feedback_done' && account.signedIn) {
+    } else if ((kind == 'feedback_done' || kind == 'feedback_reply') && account.signedIn) {
       Navigator.of(context).push(MaterialPageRoute(builder: (_) => FeedbackScreen(account: account)));
       return; // [Quin Q3] not the bell on top of it
     } else if (kind == 'friend_request' || kind == 'friend_accept') {

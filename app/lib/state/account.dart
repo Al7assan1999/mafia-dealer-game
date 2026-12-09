@@ -188,6 +188,8 @@ class Account extends ChangeNotifier {
   Future<void> sendFeedback(Map<String, Object?> body) => _try(() => api.post('/v1/feedback', body));
   Future<Map<String, Object?>> feedbackBox() async => (await _try(() => api.get('/v1/admin/feedback')))!;
   Future<Map<String, Object?>> feedbackItem(String id) async => (await _try(() => api.get('/v1/admin/feedback/$id')))!;
+  /// 1.7.2: the admin's reply to one message (the player is pushed)
+  Future<void> replyFeedback(String id, String text) => _try(() => api.post('/v1/admin/feedback/$id/reply', {'text': text}));
   Future<void> markFeedback(String id, String status) => _try(() => api.post('/v1/admin/feedback/$id', {'status': status}));
   Future<void> deleteFeedback(String id) => _try(() => api.delete('/v1/admin/feedback/$id'));
   Future<Uint8List> feedbackShot(String id) async => (await _try(() => api.bytes('/v1/admin/feedback/$id/image')))!;

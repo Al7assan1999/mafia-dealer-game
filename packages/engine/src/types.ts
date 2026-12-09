@@ -141,7 +141,7 @@ export interface GameState {
 /** History events (kept in state.log). */
 export type LogEvent =
   | { t: 'night'; day: number;
-      mafia: { k: 'kill'; seat: number } | { k: 'saved'; seat: number } | { k: 'skip' } | { k: 'none' };
+      mafia: { k: 'kill'; seat: number; aim?: number } | { k: 'saved'; seat: number; aim?: number } | { k: 'skip' } | { k: 'none' };
       prot: number[]; checked: number[]; shot?: number; guard?: number[];  // guard: who the Bodyguard guarded (1.1.0)
       // 1.3.0, only in games with the role: read = what each check read (with a Framer, it can't be worked out from the
       // roles afterwards); frame = the Framer's pick and whether a Detective checked it; watch = [watcher, target, visitors]

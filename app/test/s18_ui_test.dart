@@ -113,7 +113,7 @@ void main() {
       const Action.nextNight(), ...night({1: 6, 2: 7, 3: 1, 5: 1, 6: 1, 7: 1}), const Action.startDay(), const Action.decide(1)], 'end', 0);
     expect(e.s.winner, Winner.citizens);
     await t.pump();
-    expect(find.textContaining('the Bodyguard guarded P6'), findsOneWidget);
+    expect(find.textContaining('Mafia attacked P6; the Bodyguard P5 took the hit and died'), findsOneWidget);  // 1.7.2 (Ali, Dec 7): the history says whom the Mafia aimed at
     expect(find.text('covered 1 player (+7)'), findsOneWidget);  // [S22] by points: his cover beats everyone else's +1 for being alive
     expect(find.byKey(const Key('took_4')), findsOneWidget, reason: '[Quin Q5] the recap marks the Bodyguard who took the hit');
   });

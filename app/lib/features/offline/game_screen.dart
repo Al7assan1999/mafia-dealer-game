@@ -458,9 +458,9 @@ class _GameScreenState extends State<GameScreen> {
   }
 
   String? _line(L l, GameEvent e) => switch (e) {
-        NightLog(:final day, :final k, :final seat, :final shot, :final guard, :final sk, :final hearts) => l.hNight(day) +
-            switch (k) { 'kill' => l.hKill(_name(seat!)), 'saved' => l.hSaved(_name(seat!)), 'skip' => l.hSkip, _ => l.hNoMafia } +
-            (shot != null ? l.hShot(_name(shot)) : '') + [for (final q in guard ?? const <int>[]) l.hGuard(_name(q))].join() + // [S18 P2]
+        NightLog(:final day, :final k, :final seat, :final shot, :final guard, :final sk, :final hearts, :final aim) => l.hNight(day) +
+            switch (k) { 'kill' => aim != null ? l.hCoverKill(_name(aim), _name(seat!)) : l.hKill(_name(seat!)), 'saved' => aim != null ? l.hCoverSaved(_name(aim), _name(seat!)) : l.hSaved(_name(seat!)), 'skip' => l.hSkip, _ => l.hNoMafia } +
+            (shot != null ? l.hShot(_name(shot)) : '') + [for (final q in guard ?? const <int>[]) if (q != aim) l.hGuard(_name(q))].join() + // [S18 P2]
             (sk?.k == 'kill' ? l.hSk(_name(sk!.seat!)) : '') + [for (final q in hearts ?? const <int>[]) ' · ${l.heartDied(_name(q))}'].join(), // [S21]
         DayLog(:final day, :final out, :final hearts) => l.hDay(day) + (out != null ? l.hOut(_name(out)) : l.hNone) +
             [for (final q in hearts ?? const <int>[]) ' · ${l.heartDied(_name(q))}'].join(),

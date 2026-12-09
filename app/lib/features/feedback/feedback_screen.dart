@@ -148,6 +148,13 @@ class _FeedbackState extends State<FeedbackScreen> {
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(m['text'] as String, maxLines: 2, overflow: TextOverflow.ellipsis),
               Text(_day(context, m['at'] as int), style: TextStyle(color: C.dim, fontSize: 12)),
+              // 1.7.2: the team's reply, in full
+              if (m['reply'] is String) Container(key: Key('reply_${m['id']}'), width: double.infinity, margin: const EdgeInsets.only(top: 6), padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(color: C.card2, border: BorderDirectional(start: BorderSide(color: C.green, width: 3))),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(l.fbReplyFrom, style: TextStyle(color: C.green, fontSize: 12, fontWeight: FontWeight.w700)),
+                    Text(m['reply'] as String, textDirection: dirOf(m['reply'] as String)),
+                  ])),
             ])),
             const SizedBox(width: 8),
             Text(switch (m['status']) { 'done' => l.fbDone, 'read' => l.fbRead, _ => l.fbSent }, key: Key('mineStatus_${m['id']}'),
@@ -218,6 +225,8 @@ class _Item extends StatefulWidget {
 }
 
 class _ItemState extends State<_Item> {
+  final reply = TextEditingController();
+  bool sending = false;
   Map<String, Object?>? x;
   Uint8List? shot;
   Map<String, Object?>? get from => x?['from'] is Map ? Map<String, Object?>.from(x!['from'] as Map) : null;
@@ -242,6 +251,20 @@ class _ItemState extends State<_Item> {
     return Scaffold(
       appBar: AppBar(title: Text(it?['kind'] == 'problem' ? l.fbProblem : l.fbIdea, style: head.copyWith(fontSize: 20))),
       body: it == null ? Center(child: CircularProgressIndicator(color: C.red2)) : Stage(center: false, bottom: [
+        // 1.7.2: reply to the player (a push; the reply shows under their "My messages"; a second one replaces it)
+        TextField(key: const Key('fbReplyText'), controller: reply, maxLength: 500, minLines: 1, maxLines: 4, decoration: InputDecoration(hintText: l.fbReplyHint)),
+        Btn(l.fbReplySend, key: const Key('fbReply'), icon: Icons.reply, onTap: sending ? null : () async {
+          final t = reply.text.trim();
+          if (t.isEmpty) return;
+          setState(() => sending = true);
+          final ok = await _try(() => a.replyFeedback(widget.id, t));
+          if (!mounted) return;
+          setState(() => sending = false);
+          if (!ok) return;
+          if (!context.mounted) return;
+          toast(context, l.fbReplySent);
+          setState(() { it['reply'] = t; it['status'] = 'done'; reply.clear(); });
+        }),
         if (it['status'] != 'done') Btn(l.fbMarkDone, key: const Key('fbMarkDone'), icon: Icons.check, onTap: () async {
           if (!await _try(() => a.markFeedback(widget.id, 'done'))) return;
           if (context.mounted) { toast(context, l.fbMarkedDone); setState(() => it['status'] = 'done'); }
@@ -258,6 +281,12 @@ class _ItemState extends State<_Item> {
         Text(_day(context, it['at'] as int), style: TextStyle(color: C.dim, fontSize: 12)),
         const SizedBox(height: 10),
         SelectableText(it['text'] as String, key: const Key('fbItemText'), style: const TextStyle(fontSize: 16)), // AC5: text only
+        if (it['reply'] is String) Padding(padding: const EdgeInsets.only(top: 12), child: Container(key: const Key('fbItemReply'), width: double.infinity, padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(color: C.card2, border: BorderDirectional(start: BorderSide(color: C.green, width: 3))),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(l.fbReplyYours, style: TextStyle(color: C.green, fontSize: 12, fontWeight: FontWeight.w700)),
+              Text(it['reply'] as String, textDirection: dirOf(it['reply'] as String)),
+            ]))),
         if (info != null) Padding(padding: const EdgeInsets.only(top: 10), child: Text('v${info['app']} · b${info['build']} · ${info['lang']} · ${info['os']}',
             textDirection: TextDirection.ltr, style: TextStyle(color: C.dim, fontSize: 12))),
         if (it['gameId'] is String) TextButton.icon(key: const Key('fbOpenGame'), icon: Icon(Icons.casino_outlined, color: C.gold), label: Text(l.fbOpenGame, style: TextStyle(color: C.gold)),

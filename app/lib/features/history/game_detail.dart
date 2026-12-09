@@ -47,10 +47,11 @@ class _GameDetailState extends State<GameDetail> {
     final ps = (game['players'] as List).cast<Map>(), name = {for (final p in ps) p['seat'] as int: p['name'] as String};
     String line(Map e) => switch (e['t']) {
           'night' => l.hNight(e['day'] as int) + switch ((e['mafia'] as Map)['k']) {
-              'kill' => l.hKill(name[(e['mafia'] as Map)['seat']] ?? '?'), 'saved' => l.hSaved(name[(e['mafia'] as Map)['seat']] ?? '?'),
+              'kill' => (e['mafia'] as Map)['aim'] is int ? l.hCoverKill(name[(e['mafia'] as Map)['aim']] ?? '?', name[(e['mafia'] as Map)['seat']] ?? '?') : l.hKill(name[(e['mafia'] as Map)['seat']] ?? '?'),
+              'saved' => (e['mafia'] as Map)['aim'] is int ? l.hCoverSaved(name[(e['mafia'] as Map)['aim']] ?? '?', name[(e['mafia'] as Map)['seat']] ?? '?') : l.hSaved(name[(e['mafia'] as Map)['seat']] ?? '?'),
               'skip' => l.hSkip, _ => l.hNoMafia } + (e['shot'] is int ? l.hShot(name[e['shot']] ?? '?') : '') +
               // [S18 P2] whom the Bodyguard guarded
-              [for (final q in (e['guard'] as List? ?? const [])) l.hGuard(name[q] ?? '?')].join() +
+              [for (final q in (e['guard'] as List? ?? const [])) if (q != (e['mafia'] as Map)['aim']) l.hGuard(name[q] ?? '?')].join() +
               // [S21] the Serial Killer's kill, broken hearts
               ((e['sk'] as Map?)?['k'] == 'kill' ? l.hSk(name[(e['sk'] as Map)['seat']] ?? '?') : '') +
               [for (final q in (e['hearts'] as List? ?? const [])) ' · ${l.heartDied(name[q] ?? '?')}'].join(),

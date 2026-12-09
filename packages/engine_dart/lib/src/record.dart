@@ -147,7 +147,7 @@ Applied step(GameRecord rec, GameState s, Action a, Ctx ctx) {
     if (short || draws.isNotEmpty) return no('action $i: random');
     s = res.state!;
   }
-  if (s.winner?.name != json['winner'] || jsJson(s.log.map((e) => e.toJson()).toList()) != jsJson(json['log'])) return no('result');
+  if (s.winner?.name != json['winner'] || _noAim(jsJson(s.log.map((e) => e.toJson()).toList())) != _noAim(jsJson(json['log']))) return no('result');
   return (state: s, error: null);
 }
 
@@ -160,3 +160,6 @@ String jsJson(Object? v) {
   if (v is Map) return '{${v.entries.map((e) => '${jsonEncode(e.key)}:${jsJson(e.value)}').join(',')}}';
   throw ArgumentError('not JSON: $v');
 }
+
+/// 1.7.2: the night log gained `aim` (for the history line); games recorded before it must still replay, so it is left out of the comparison.
+String _noAim(String j) => j.replaceAll(RegExp(r',"aim":\d+'), '');

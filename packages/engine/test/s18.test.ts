@@ -104,18 +104,22 @@ test('B3: the Doctor saved the Bodyguard, who guarded the Mafia target: nobody d
   assert.ok(g.s.alive.every(Boolean));
   assert.deepEqual(g.s.stats.saves, [2]); assert.deepEqual(g.s.stats.guards, [[4, 5]]);
   assert.equal(g.s.morning!.saved, 5, '[Quin Q2, B15] "Reveal saves" names the Mafia target, never the Bodyguard');
+  // 1.7.2 (Ali, Dec 7): the history keeps whom the Mafia really aimed at, so it can say the Bodyguard took the hit
+  assert.deepEqual((g.s.log.find(e => e.t === 'night') as any).mafia, { k: 'saved', seat: 4, aim: 5 });
 });
 
 test('B8 (his ruling): the Doctor saves the guarded player, not the Bodyguard: the Bodyguard dies', () => {
   const g = deal(BG, 1, 'bodyguard');
   g.night({ 0: 5, 1: 5, 2: 5, 4: 5 });
   assert.deepEqual([g.s.alive[5], g.s.alive[4]], [true, false]);
+  assert.deepEqual((g.s.log.find(e => e.t === 'night') as any).mafia, { k: 'kill', seat: 4, aim: 5 });
 });
 
 test('B9: the Mafia target the Bodyguard himself: a normal kill the Doctor can stop', () => {
   const g = deal(BG, 1, 'bodyguard');
   g.night({ 0: 4, 1: 4, 2: 4, 4: 6 });
   assert.ok(g.s.alive.every(Boolean));
+  assert.deepEqual((g.s.log.find(e => e.t === 'night') as any).mafia, { k: 'saved', seat: 4 }, 'no cover, no aim');
   const h = deal(BG, 1, 'bodyguard');
   h.night({ 0: 4, 1: 4, 2: 7, 4: 6 });
   assert.equal(h.s.alive[4], false); assert.equal(h.s.stats.guards, undefined);

@@ -262,7 +262,7 @@ Applied _apply(GameState prev, Action a, Ctx ctx) {
         fr != null ? reads : null, fr != null && framed != null ? (seat: framed, hit: checks.contains(framed)) : null,
         s.roles.contains(Role.watcher) ? watch : null,
         s.roles.contains(Role.killer) ? (k: kvictim == null ? 'none' : ksaved ? 'saved' : 'kill', seat: kvictim) : null,
-        link, hearts.isNotEmpty ? hearts : null, sil, s.silencer != null));
+        link, hearts.isNotEmpty ? hearts : null, sil, s.silencer != null, target != null && target != victim ? target : null));
     s.lastTarget = target;
     if (kept) { for (final d in doc) { if (d.$2 == victim) s.stats.saves.add(d.$1); } }
     if (kkept) { for (final d in doc) { if (d.$2 == kvictim) s.stats.saves.add(d.$1); } }

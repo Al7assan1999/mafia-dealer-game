@@ -102,7 +102,7 @@ export function play(seed: number, fix?: Fix): { steps: number; rec: GameRecord;
     if (s.hunt) {  // 1.3.0: the dead Hunter: shoots, holds fire, times out, or the host removes him
       const h = s.hunt.seat, v = viewFor(s, h, now) as SeatView;
       if (chance(.1)) go({ t: 'skipPending' }); else if (chance(.05)) go({ t: 'remove', seat: h });
-      else go({ t: 'hunt', seat: h, choice: chance(.2) ? null : pick(v.huntOpts!) });
+      else go({ t: 'hunt', seat: h, choice: chance(.2) || !v.huntOpts!.length ? null : pick(v.huntOpts!) });  // nobody left to shoot: hold fire (the screen's "hold" button)
       continue;
     }
     const mayor = alive(s).find(i => s.roles[i] === 'mayor' && !s.mayors?.includes(i));

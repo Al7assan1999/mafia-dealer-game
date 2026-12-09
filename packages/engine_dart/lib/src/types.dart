@@ -289,11 +289,12 @@ class NightLog extends GameEvent {
   final List<int>? hearts;
   final int? silence;
   final bool hasSilence;
+  final int? aim; // 1.7.2: the Mafia's real target when the Bodyguard took the hit (seat is then the Bodyguard)
   const NightLog(this.day, this.k, this.seat, this.prot, this.checked,
-      [this.shot, this.guard, this.read, this.frame, this.watch, this.sk, this.link, this.hearts, this.silence, this.hasSilence = false]);
+      [this.shot, this.guard, this.read, this.frame, this.watch, this.sk, this.link, this.hearts, this.silence, this.hasSilence = false, this.aim]);
   @override
   Map<String, Object?> toJson() => {
-        't': 'night', 'day': day, 'mafia': seat == null ? {'k': k} : {'k': k, 'seat': seat}, 'prot': prot, 'checked': checked,
+        't': 'night', 'day': day, 'mafia': seat == null ? {'k': k} : {'k': k, 'seat': seat, if (aim != null) 'aim': aim}, 'prot': prot, 'checked': checked,
         if (shot != null) 'shot': shot,
         if (guard != null) 'guard': guard,
         if (read != null) 'read': read,

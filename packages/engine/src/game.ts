@@ -199,7 +199,8 @@ export function apply(prev: GameState, a: Action, ctx: Ctx): Result<{ state: Gam
     const hearts = heartbreak([dead, kdead, shot].filter((x): x is number => x != null));
     if (s.silencer !== undefined) { s.silenced = sil != null && s.alive[sil] ? sil : null; s.lastSilence = sil; }
     const newRoles = s.roles.includes('killer') || s.roles.includes('cupid');
-    log({ t: 'night', day: s.day, mafia: skip ? { k: 'skip' } : victim == null ? { k: 'none' } : saved ? { k: 'saved', seat: victim } : { k: 'kill', seat: victim },
+    const aimed = target != null && target !== victim ? { aim: target } : {};  // 1.7.2: the Mafia's real target when the Bodyguard took the hit (history)
+    log({ t: 'night', day: s.day, mafia: skip ? { k: 'skip' } : victim == null ? { k: 'none' } : saved ? { k: 'saved', seat: victim, ...aimed } : { k: 'kill', seat: victim, ...aimed },
       prot: doc.map(([, q]) => q), checked: Object.values(s.night.detective).filter((q): q is number => q != null), ...(shot != null ? { shot } : {}),
       ...(bg ? { guard: guards.map(([, q]) => q).filter((q): q is number => q != null) } : {}),
       ...(s.framer !== undefined ? { read: reads, ...(framed != null ? { frame: { seat: framed, hit: checks.includes(framed) } } : {}) } : {}),

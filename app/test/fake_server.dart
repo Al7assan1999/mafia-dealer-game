@@ -205,6 +205,12 @@ class FakeServer {
     if (path.startsWith('/v1/admin/feedback')) {
       if (me != admin) return err(403, 'forbidden');
       final id = path.length > '/v1/admin/feedback/'.length ? path.split('/').last : null, f = feedback.where((x) => x['id'] == id).firstOrNull;
+      if (m == 'POST' && path.endsWith('/reply')) {  // 1.7.2
+        final g = feedback.where((x) => x['id'] == path.split('/')[4]).firstOrNull;
+        if (g == null) return err(404, 'not_found');
+        g['reply'] = body['text']; g['status'] = 'done';
+        return ok({'ok': true});
+      }
       if (id == null && m == 'GET') {
         return ok({'items': [for (final f in feedback.reversed) {...f, 'from': card(f['by'] as String, me)}..remove('image')], 'unread': feedback.where((f) => f['status'] == 'new').length});
       }

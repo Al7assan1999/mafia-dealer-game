@@ -85,6 +85,8 @@ function check(rec: GameRecord): Result<{ state: GameState }> {
     if (short || draws.length) return no(`action ${i}: random`);
     s = res.state;
   }
-  if (s.winner !== rec.winner || JSON.stringify(s.log) !== JSON.stringify(rec.log)) return no('result');
+  if (s.winner !== rec.winner || JSON.stringify(s.log, noAim) !== JSON.stringify(rec.log, noAim)) return no('result');
   return { ok: true, state: s };
-}
+}
+/** 1.7.2: the night log gained `aim` (for the history line); games recorded before it must still replay, so it is left out of the comparison. */
+const noAim = (k: string, v: unknown) => (k === 'aim' ? undefined : v);

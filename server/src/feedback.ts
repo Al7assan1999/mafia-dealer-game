@@ -2,14 +2,14 @@
 // the admin reads, marks done (the player gets a push) and empties it. Limits against spam: 3 a day, 5 waiting per
 // player, 300 in the whole box (his numbers, FEEDBACK_LIMITS).
 import { Hono } from 'hono';
-import { FEEDBACK_LIMITS, FeedbackAction, FeedbackIn, MAX_SHOT_BYTES } from '@mafia/protocol';
+import { FEEDBACK_LIMITS, FeedbackAction, FeedbackIn, FeedbackReply, MAX_SHOT_BYTES } from '@mafia/protocol';
 import { sendPush } from './push.ts';
 import { adminRoutes } from './safety.ts';
 import { allow, ApiErr, body, card, DAY, fromB64, type AppEnv, type UserRow } from './lib.ts';
 
-interface Row { id: string; user_id: string; kind: 'idea' | 'problem'; text: string; info: string; game_id: string | null; status: 'new' | 'read' | 'done'; created_at: number; updated_at: number; shot: number }
-const COLS = 'f.id, f.user_id, f.kind, f.text, f.info, f.game_id, f.status, f.created_at, f.updated_at, f.image IS NOT NULL AS shot';
-const out = (r: Row) => ({ id: r.id, kind: r.kind, text: r.text, info: JSON.parse(r.info), gameId: r.game_id, status: r.status, at: r.created_at, shot: !!r.shot });
+interface Row { id: string; user_id: string; kind: 'idea' | 'problem'; text: string; info: string; game_id: string | null; status: 'new' | 'read' | 'done'; created_at: number; updated_at: number; shot: number; reply: string | null; replied_at: number | null }
+const COLS = 'f.id, f.user_id, f.kind, f.text, f.info, f.game_id, f.status, f.created_at, f.updated_at, f.image IS NOT NULL AS shot, f.reply, f.replied_at';
+const out = (r: Row) => ({ id: r.id, kind: r.kind, text: r.text, info: JSON.parse(r.info), gameId: r.game_id, status: r.status, at: r.created_at, shot: !!r.shot, reply: r.reply, repliedAt: r.replied_at });
 
 /** Can this player send now? null, or why not ('day' | 'waiting' | 'full'), checked before they type (S19-2 AC1). */
 async function blocked(db: D1Database, uid: string, now: number): Promise<'day' | 'waiting' | 'full' | null> {
@@ -82,6 +82,15 @@ adminRoutes.post('/feedback/:id', async c => {
   if (!r) throw new ApiErr(404, 'not_found');
   await db.prepare('UPDATE feedback SET status = ?, updated_at = ? WHERE id = ?').bind(status, now, id).run();
   if (status === 'done' && r.status !== 'done') await sendPush(c.env, c.var.deps, r.user_id, 'feedback_done', { code: r.kind, tag: 'feedback:' + id, data: { id } });
+  return c.json({ ok: true });
+});
+/** 1.7.2: the admin's reply. It answers the message (so it counts as done, without the second push) and tells the player. */
+adminRoutes.post('/feedback/:id/reply', async c => {
+  const { text } = await body(c, FeedbackReply), db = c.env.DB, id = c.req.param('id'), now = c.var.deps.now();
+  const r = await db.prepare('SELECT user_id, kind FROM feedback WHERE id = ?').bind(id).first<{ user_id: string; kind: 'idea' | 'problem' }>();
+  if (!r) throw new ApiErr(404, 'not_found');
+  await db.prepare("UPDATE feedback SET reply = ?, replied_at = ?, status = 'done', updated_at = ? WHERE id = ?").bind(text, now, now, id).run();
+  await sendPush(c.env, c.var.deps, r.user_id, 'feedback_reply', { code: r.kind, tag: 'feedback:' + id, data: { id } });
   return c.json({ ok: true });
 });
 /** Delete one, for good (the screenshot too). */
