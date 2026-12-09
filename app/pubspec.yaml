@@ -1,7 +1,7 @@
 name: mafia_dealer
 description: "Mafia Dealer: Party Game. The Mafia party game on one phone, over Wi-Fi or online."
 publish_to: 'none'
-version: 1.7.0+12
+version: 1.7.3+13
 
 environment:
   sdk: ^3.13.7
@@ -19,6 +19,7 @@ dependencies:
   http: ^1.6.0
   image: ^4.13.1
   image_picker: ^1.2.4
+  in_app_update: ^5.0.0
   intl: ^0.20.3
   mafia_engine:
     path: ../packages/engine_dart

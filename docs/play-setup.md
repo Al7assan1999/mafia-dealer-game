@@ -49,6 +49,22 @@ Package `com.mafiadealer.game` · Play app "Mafia Dealer" (Game, Free) · Play d
   `PLAY_SERVICE_ACCOUNT_JSON` is empty. It runs after the GitHub release, server record and push, so a Play
   problem never blocks those.
 
+## In-app updates (1.7.3, [Quin Q9])
+From 1.7.3 the Play build asks Google Play for a newer version on each cold start (Home only, never over a room) and
+opens Google's full-screen update. "Not now" is asked again a day later. **1.7.3 itself still reaches testers the old
+way** (Play's auto-update or the store page); every later version arrives inside the app.
+
+To try it for real (only a Play install can):
+0. On the test phone: Play Store → Settings → About → tap "Play Store version" 7 times → General → turn on **Internal
+   app sharing**. Both builds below must come from sharing links (they're signed with Play's sharing key): a closed-track
+   install can't be updated by one.
+1. Play Console → Setup → **Internal app sharing**: upload the 1.7.3 AAB and install it from its link on a test phone.
+2. Upload a higher version code (any later AAB) the same way. **Open its link without installing**: the phone now
+   knows a newer version exists.
+3. Open Mafia Dealer from the launcher: Google's update screen should appear on Home. Try "not now", accept, Home
+   pressed during the download, and the app killed mid-download.
+On the closed track, Play can take hours after a rollout before it reports the update.
+
 ## The first upload must be manual (Play refuses API uploads before it)
 1. Run Actions → Release (or build locally: `flutter build appbundle --release --dart-define=SELF_UPDATE=false` plus
    the defines in `release.yml`). Download the `play-aab-…` artifact from the run page.

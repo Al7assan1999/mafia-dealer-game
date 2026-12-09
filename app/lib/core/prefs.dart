@@ -103,6 +103,9 @@ class Prefs extends ChangeNotifier {
   set lastCheck(int v) => _sp.setInt('lastCheck', v);
   int get lastBuild => _sp.getInt('lastBuild') ?? 0;
   set lastBuild(int v) => _sp.setInt('lastBuild', v);
+  /// 1.7.3 [Quin Q4]: when the player last said "not now" to Google Play's update (asked again a day later).
+  int get playDeclined => _sp.getInt('playDeclined') ?? 0;
+  set playDeclined(int v) => _sp.setInt('playDeclined', v);
   /// [S13-5] What's new in the version on this phone (Home → What's new), and which version they belong to.
   List<String> get versionNotes => _sp.getStringList('versionNotes') ?? const [];
   set versionNotes(List<String> v) => _sp.setStringList('versionNotes', v);

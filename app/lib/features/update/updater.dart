@@ -5,10 +5,12 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
+import 'package:in_app_update/in_app_update.dart';
 import 'package:mafia_dealer/core/api.dart' show apiBase;
 import 'package:mafia_dealer/core/prefs.dart';
 import 'package:mafia_dealer/core/push.dart';
 import 'package:mafia_dealer/core/version.dart';
+import 'package:mafia_dealer/state/active_room.dart';
 
 // New builds reach the testers (S8-4), as the old app did until Play: a check of the latest GitHub Release on start and
 // on return (at most every 10 minutes), "Update available · What's new" on Home, the APK downloaded inside the app and
@@ -45,6 +47,30 @@ class AndroidInstaller implements Installer {
   @override
   set onStatus(void Function(String, String?) f) => _onStatus = f;
 }
+
+/// The Play build's updates: Google Play's in-app updates (Play Core). Tests pass a fake.
+abstract class PlayUpdates {
+  /// Play has a newer version for this phone (its track: the closed test too) and allows the full-screen update.
+  Future<bool> available();
+  /// Google's own update screen; the app restarts on the new version. False: the player said "not now".
+  Future<bool> install();
+}
+
+class GooglePlayUpdates implements PlayUpdates {
+  @override
+  Future<bool> available() async {
+    final i = await InAppUpdate.checkForUpdate();
+    // in progress: an update the player started and left (Play wants it resumed)
+    return (i.updateAvailability == UpdateAvailability.updateAvailable || i.updateAvailability == UpdateAvailability.developerTriggeredUpdateInProgress)
+        && i.immediateUpdateAllowed;
+  }
+  @override
+  Future<bool> install() async => await InAppUpdate.performImmediateUpdate() != AppUpdateResult.userDeniedUpdate;
+}
+
+/// [Quin Q1] Free to update: Home on top (the root route) and no room kept behind it. After Android killed the app
+/// mid-game, "Back to room" or an invite's notification can open a room before Play answers: no update over a game.
+bool onHomeOnly() => !ActiveRoom.instance.minimized && openRoomConn == null && ActiveRoom.navigatorKey.currentState?.canPop() == false;
 
 class Release {
   Release(this.version, this.build, this.apk, this.page, this.notes);
@@ -83,8 +109,9 @@ class ReleaseNote {
 }
 
 class Updater extends ChangeNotifier {
-  Updater(this.prefs, {http.Client? client, Installer? installer, int Function()? clock})
-      : _http = client ?? http.Client(), installer = installer ?? AndroidInstaller(), _now = clock ?? (() => DateTime.now().millisecondsSinceEpoch) {
+  Updater(this.prefs, {http.Client? client, Installer? installer, PlayUpdates? play, bool Function()? free, int Function()? clock})
+      : _http = client ?? http.Client(), installer = installer ?? AndroidInstaller(), play = play ?? GooglePlayUpdates(),
+        free = free ?? onHomeOnly, _now = clock ?? (() => DateTime.now().millisecondsSinceEpoch) {
     this.installer.onStatus = (s, m) { if (s != 'pending') { state = 'failed'; notifyListeners(); _fallback(); } };
     prefs.addListener(() { if (prefs.lang != _lang && _lang != null) _topic(); });
   }
@@ -92,7 +119,27 @@ class Updater extends ChangeNotifier {
   final Prefs prefs;
   final http.Client _http;
   final Installer installer;
+  final PlayUpdates play;
+  final bool Function() free;
   final int Function() _now;
+  static const playWait = 24 * 3600 * 1000; // [Quin Q4] "not now": asked again a day later, not at every start
+  Duration homeWait = const Duration(seconds: 5); // tests: zero
+
+  /// 1.7.3: the Play build updates through Google Play's in-app updates. When Play has a newer version for this phone
+  /// (the closed test's track too), Google's full-screen update shows: no Play Store page, no link by email. On a cold
+  /// start only (main.dart), never on resume, and only on Home with no room ([Quin Q1]: else the next start). A phone not
+  /// installed from Play (a local or emulator build) gets an error from Play: nothing happens.
+  Future<void> playCheck() async {
+    if (selfUpdate && !playBuild) return; // the GitHub build updates itself (check)
+    if (_now() - prefs.playDeclined < playWait) return;
+    try {
+      if (!await play.available()) return;
+      // [Quin Q10] Play answers in a second or two: the player may be off Home by then (the intro at start, a room).
+      // Wait for Home (looked at again each time, so never over a room), for up to 10 minutes; then the next start.
+      for (var i = 0; !free(); i++) { if (i >= 120) return; await Future<void>.delayed(homeWait); }
+      if (!await play.install()) prefs.playDeclined = _now();
+    } catch (e) { debugPrint('play update: $e'); } // [Quin Q7] a trace for "I never got the update"
+  }
   PushService? _push;
 
   Release? latest; // a newer build than this one, or null

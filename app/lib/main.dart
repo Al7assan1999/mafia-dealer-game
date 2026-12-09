@@ -21,5 +21,6 @@ Future<void> main() async {
   runApp(App(prefs: prefs, audio: audio, account: account, updater: updater));
   FcmPush.start().then((p) { if (p != null) { account.push = p; updater.push = p; } }); // push stays off on a build without Firebase
   updater.check();
+  updater.playCheck(); // 1.7.3: the Play build, Google Play's in-app update (cold start only)
   updater.cleanup(); // S13-5: the downloaded update file, once the new version runs
 }
