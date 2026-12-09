@@ -7,6 +7,7 @@ import { board, boardGames, countGame, rank, refreshTitles } from '../src/stats.
 import { blank, loadTotals, type Tot } from '../src/totals.ts';
 import { setup } from './helpers.ts';
 import { DB } from './live.ts';
+import fx from '../../packages/engine/fixtures/records-s22.json';
 
 /** A player's totals: g games, w wins, and (role, games, wins) for the roles that matter here. */
 const tot = (k: string, g: number, w: number, roles: [string, number, number][] = []): Tot => {
@@ -186,8 +187,9 @@ describe('History names each game\'s MVP (P3)', () => {
     const g = (await t.call('GET', '/v1/games', { token: us[2].token })).json.games[0];
     // the Detective: a catch (+3), a right vote (+2), alive (+1)
     // [S24] his §9: P3's right vote (+4) and being alive (+3); a catch kept only in the old stats is no check
+    // [2026-12-09] every town role gets the vote and alive points: the Detective has the same 7, and the lower seat
     const parts = [{ k: 'votes', n: 1, pts: 4 }, { k: 'alive', n: 1, pts: 3 }];
-    expect(g.mvp).toEqual({ seat: 2, name: 'Cit', why: 'points', n: 7, parts, parts2: parts });
+    expect(g.mvp).toEqual({ seat: 1, name: 'Det', why: 'points', n: 7, parts, parts2: parts });
     expect(g.names).toEqual(['Ma', 'Det', 'Cit', 'Cat']);
   });
 
@@ -200,6 +202,16 @@ describe('History names each game\'s MVP (P3)', () => {
     ]);
     expect((await t.call('GET', '/v1/games', { token: us[1].token })).json.games[0].mvp).toBeUndefined();
     expect((await t.call('GET', '/v1/games/h2', { token: us[1].token })).json.record).toEqual({ format: 1, deal: 1 });
+  });
+
+  it('[2026-12-09] a game from before 1.5.0 with a record that replays: the list names its MVP from the record', async () => {
+    const t = await setup(), u = await t.user('Olde'), db = DB(), { rec, mvp: want } = fx[0] as { rec: { names: string[] }; mvp: { seat: number } };
+    await db.batch([
+      db.prepare("INSERT INTO games (id, host_id, winner, days, valid, rules, log, stats, played_at, source, record) VALUES ('h3', NULL, 'citizens', 2, 0, '{}', '[]', ?, 1800000000000, 'online', ?)")
+        .bind(JSON.stringify({ first: null, kills: [], outs: [], saves: [], caught: [] }), JSON.stringify(rec)),
+      ...rec.names.map((n, i) => db.prepare('INSERT INTO game_players (game_id, seat, user_id, name, role, alive) VALUES (?, ?, ?, ?, ?, 1)').bind('h3', i, i ? null : u.id, n, 'citizen')),
+    ]);
+    expect((await t.call('GET', '/v1/games', { token: u.token })).json.games[0].mvp).toMatchObject({ ...want, name: rec.names[want.seat] });
   });
 });
 

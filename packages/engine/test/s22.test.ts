@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
-import { createGame, DEFAULT_RULES, mvp, nightOptions, replay, seeded, startRecord, step, type Action, type GameRecord, type GameState, type Mode, type Role, type Rules } from '../src/index.ts';
+import { createGame, DEFAULT_RULES, mvp, nightOptions, perf, replay, seeded, startRecord, step, type Action, type GameRecord, type GameState, type Mode, type Role, type Rules } from '../src/index.ts';
 
 const FILE = new URL('../fixtures/records-s22.json', import.meta.url), games: { rec: GameRecord; mvp: ReturnType<typeof mvp> }[] = [];
 const M = 'mafia', D = 'doctor', T = 'detective', C = 'citizen', Y = 'mayor', H = 'hunter', J = 'jester', S = 'sniper';
@@ -86,11 +86,12 @@ test('§9: a revealed Mayor +4 a right vote; the Hunter +7 for any player he tak
   g.go({ t: 'hunt', seat: 4, choice: 3 });                         // and shoots the Detective (town)
   g.vote({ 0: 2, 2: 0, 5: 0 });                                    // the Godfather out: the town wins
   assert.equal(g.s.winner, 'citizens');
-  // the Mayor: two right votes after revealing = 8; the Hunter: took a player with him = 7; the Detective: −2 (the Godfather's check costs nothing)
-  assert.deepEqual(g.best(), { seat: 5, why: 'points', n: 8, parts: [{ k: 'mayorVotes', n: 2, pts: 8 }] });
+  // the Mayor: two right votes after revealing = 8 (no alive points: his own row); the Doctor: two right votes and alive = 11
+  assert.deepEqual(perf({ winner: 'citizens', roles: g.s.roles, alive: g.s.alive, stats: g.s.stats, sheikh: 0 })[5], [{ k: 'mayorVotes', n: 2, pts: 8 }]);
+  assert.deepEqual(g.best(), { seat: 2, why: 'points', n: 11, parts: [{ k: 'votes', n: 2, pts: 8 }, { k: 'alive', n: 1, pts: 3 }] });
   assert.deepEqual(g.s.stats.hunts, [[4, 3]]);
   assert.deepEqual(mvp({ winner: 'citizens', roles: [H, T, M], alive: [true, false, false], stats: { first: null, kills: [], outs: [], saves: [], caught: [], hunts: [[0, 1]] } }),
-    { seat: 0, why: 'points', n: 7, parts: [{ k: 'hunt', n: 1, pts: 7 }] }, '§9 counts any player he takes');
+    { seat: 0, why: 'points', n: 10, parts: [{ k: 'alive', n: 1, pts: 3 }, { k: 'hunt', n: 1, pts: 7 }] }, '§9 counts any player he takes');
   const j = deal([M, D, J, C, C, C], 'jester');                    // 0 Mafia, 1 Doctor, 2 Jester, 3-5 Citizens
   j.night({ 0: 5, 1: 1 });
   j.vote({ 0: 2, 1: 2, 2: 0, 3: 2, 4: 2 });
@@ -107,9 +108,10 @@ test("[Quin Q2] a vote is judged from the voter's side: a Mafia voting a town pl
 
 test('§9: a Bodyguard +7 for a hit taken for the town, nothing for covering the Mafia ([Quin Q8]); the Sniper has no row of his own', () => {
   const st = { first: null, kills: [], outs: [], saves: [], caught: [] };
-  // the Sniper (0) aimed at the Mafia (2); the Bodyguard (1) covering the Mafia took the bullet: no points; the Citizen, alive, is the MVP
+  // the Sniper (0) aimed at the Mafia (2); the Bodyguard (1) covering the Mafia took the bullet: no points; the Sniper and the
+  // Citizen, alive (+3 each): the lower seat
   const b = mvp({ winner: 'citizens', roles: [S, 'bodyguard', M, C], alive: [true, false, false, true], stats: { ...st, shots: [[0, 1]], aims: [[0, 2]], guards: [[1, 2]] } });
-  assert.deepEqual(b, { seat: 3, why: 'points', n: 3, parts: [{ k: 'alive', n: 1, pts: 3 }] });
+  assert.deepEqual(b, { seat: 0, why: 'points', n: 3, parts: [{ k: 'alive', n: 1, pts: 3 }] });
   const t = mvp({ winner: 'citizens', roles: [S, 'bodyguard', M, C], alive: [true, false, false, true], stats: { ...st, guards: [[1, 3]] } });
   assert.deepEqual(t, { seat: 1, why: 'points', n: 7, parts: [{ k: 'guards', n: 1, pts: 7 }] }, 'a hit taken for the Citizen');
 });
@@ -127,9 +129,10 @@ test("E-A2, E-A3: a framed Citizen read \"Mafia\" is no catch; a Doctor who save
   assert.deepEqual(g.s.stats.saves, [2], 'the Doctor saved himself from the kill: a save (+3)');
 });
 
-test('a game without its record keeps only its stats: the MVP comes from what they hold (no checks: the Citizen alive)', () => {
+test('a game without its record keeps only its stats: the MVP comes from what they hold (no checks: alive only)', () => {
+  // the old catch is no check: the Detective and the Citizen are both alive (+3), the lower seat
   assert.deepEqual(mvp({ winner: 'citizens', roles: [T, M, C], alive: [true, false, true], stats: { first: null, kills: [], outs: [1], saves: [], caught: [[0, 1]] } }),
-    { seat: 2, why: 'points', n: 3, parts: [{ k: 'alive', n: 1, pts: 3 }] });
+    { seat: 0, why: 'points', n: 3, parts: [{ k: 'alive', n: 1, pts: 3 }] });
   assert.deepEqual(mvp({ winner: 'citizens', roles: [C, M, C], alive: [false, false, false], stats: { first: null, kills: [], outs: [], saves: [], caught: [] } }),
     { seat: 0, why: 'last' }, 'nobody scored, nobody left: the lower seat');
 });

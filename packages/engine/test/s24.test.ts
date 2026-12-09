@@ -70,12 +70,12 @@ test('§9 in play: a Mafia kill, the Godfather\'s decisive vote, the Detective, 
   g.night({ 0: 6, 1: 5, 2: 2, 3: 1 });             // split: the Godfather's pick (P7) wins (+3 decisive); the Detective finds the Mafia (+5)
   assert.deepEqual(g.s.stats.decisive, [0]); assert.deepEqual(g.s.stats.checks, [[3, 1, 'hit']]);
   g.vote({ 0: 3, 1: 3, 2: 1, 3: 1, 4: 1, 5: 1 });  // P2 (Mafia) out: four right votes
-  g.night({ 0: 4, 2: 4, 3: 0 });                   // the Doctor saves P5 (+7); the Detective checks the Godfather: no deduction
+  g.night({ 0: 4, 2: 4, 3: 0 });                   // the Doctor saves P5 (+4); the Detective checks the Godfather: no deduction
   g.vote({ 0: 2, 2: 0, 3: 0, 4: 0, 5: 0 });        // the Godfather out: the town wins
   assert.equal(g.s.winner, 'citizens');
   const p = g.done().map(total);
-  assert.deepEqual(p, [6 + 3, 0, 7, 5, 8 + 3, 8 + 3, 0], 'Godfather: the kill and the decisive vote; P2 voted for another player: no kill; Doctor 7; Detective 5 (the Godfather check costs nothing); P5, P6 two right votes and alive');
-  assert.deepEqual(mvp({ winner: 'citizens', roles: g.s.roles, alive: g.s.alive, stats: g.s.stats, sheikh: 0 })?.seat, 4, '§9.2: from the winning side, ties by seat');
+  assert.deepEqual(p, [6 + 3, 0, 8 + 3 + 4, 8 + 3 + 5, 8 + 3, 8 + 3, 0], 'Godfather: the kill and the decisive vote; P2 voted for another player: no kill; every town player two right votes and alive; Doctor +4 a save; Detective +5 a find (the Godfather check costs nothing)');
+  assert.deepEqual(mvp({ winner: 'citizens', roles: g.s.roles, alive: g.s.alive, stats: g.s.stats, sheikh: 0 })?.seat, 3, '§9.2: the most points on the winning side');
 });
 
 test('§9.1 the Framer exception; the Framer +6 when his framed Citizen is voted out; the Silencer; §9 the Jester\'s cap; the MVP only from the winners', () => {
@@ -86,7 +86,7 @@ test('§9.1 the Framer exception; the Framer +6 when his framed Citizen is voted
   g.vote({ 0: 6, 1: 6, 2: 6, 3: 6, 4: 6, 5: 6, 7: 6 });  // the framed Citizen is voted out: the Framer +6
   assert.deepEqual(g.s.stats.framedOut, [[1, 6]]);
   const p = g.done();
-  assert.equal(total(p[3]), 0, 'the framed check cost the Detective nothing');
+  assert.deepEqual(p[3], [{ k: 'alive', n: 1, pts: 3 }], 'the framed check cost the Detective nothing');
   assert.deepEqual(p[1], [{ k: 'alive', n: 1, pts: 3 }, { k: 'framed', n: 1, pts: 6 }]);
   // the Jester: +2 a vote, at most +10; +20 voted out
   const st = { first: null, kills: [], outs: [], saves: [], caught: [], jesterVotes: [[1, 3], [1, 4]] as [number, number][] };

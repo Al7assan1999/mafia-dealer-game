@@ -203,6 +203,7 @@ void main() {
     expect(find.byKey(const Key('tabWifi')), findsNothing); // [S7-4] guests see their Wi-Fi games; online history needs an account
     expect(find.byKey(const Key('historySignIn')), findsOneWidget);
     expect(find.byKey(const Key('wifi_x')), findsOneWidget);
+    expect(find.byKey(const Key('wifiMvp_x')), findsOneWidget); // [2026-12-09] the player of the game in the list too
     await tapKey(t, 'wifi_x');
     await t.pump(const Duration(milliseconds: 500));
     expect(find.text('A'), findsOneWidget);

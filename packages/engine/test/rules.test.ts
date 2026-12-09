@@ -217,10 +217,10 @@ test('MVP (1.7.0: his §9 performance points)', () => {
   assert.deepEqual(mvp({ winner: 'mafia', roles: ['citizen', 'mafia', 'mafia'], alive: [true, false, true], stats: st }), { seat: 2, why: 'points', n: 3, parts: [{ k: 'alive', n: 1, pts: 3 }] });
   assert.deepEqual(mvp({ winner: 'mafia', roles: ['citizen', 'mafia'], alive: [true, false], stats: st }), { seat: 1, why: 'last' });
   assert.deepEqual(mvp({ winner: 'citizens', roles: ['detective', 'mafia', 'doctor'], alive: [true, false, true], stats: { ...st, saves: [2], caught: [[0, 1]] } }),
-    { seat: 2, why: 'points', n: 7, parts: [{ k: 'saves', n: 1, pts: 7 }] }, 'a save (+7); a catch kept only in the old stats is no check');
+    { seat: 2, why: 'points', n: 7, parts: [{ k: 'alive', n: 1, pts: 3 }, { k: 'saves', n: 1, pts: 4 }] }, 'a save (+4) and alive (+3); a catch kept only in the old stats is no check');
   assert.deepEqual(mvp({ winner: 'citizens', roles: ['detective', 'mafia', 'doctor'], alive: [true, false, true], stats: { ...st, saves: [2, 2] } }),
-    { seat: 2, why: 'points', n: 14, parts: [{ k: 'saves', n: 2, pts: 14 }] });
-  assert.deepEqual(mvp({ winner: 'citizens', roles: ['citizen', 'mafia', 'doctor'], alive: [false, false, true], stats: st }), { seat: 2, why: 'last' }, 'nobody scored: who stayed longest');
+    { seat: 2, why: 'points', n: 11, parts: [{ k: 'alive', n: 1, pts: 3 }, { k: 'saves', n: 2, pts: 8 }] });
+  assert.deepEqual(mvp({ winner: 'citizens', roles: ['citizen', 'mafia', 'doctor'], alive: [false, false, false], stats: { ...st, order: [0, 1, 2] } }), { seat: 2, why: 'last' }, 'nobody scored: who stayed longest');
 });
 test('apply never changes the state it is given; refused actions change nothing', () => {
   const s = g8(), before = JSON.stringify(s);

@@ -2,9 +2,10 @@
 // server keeps the rating; the phones need the performance points for the MVP. A parity test holds the two equal.
 import 'types.dart';
 
-/// Performance points (his §9), as PERF in rating.ts.
+/// Performance points (his §9), as PERF in rating.ts (2026-12-09: every town role but the Mayor gets the vote and
+/// alive points, a save 4, a miss −1).
 const perfPoints = {
-  'citizenVote': 4, 'citizenAlive': 3, 'check': 5, 'badCheck': -2, 'save': 7, 'mayorVote': 4, 'guard': 7, 'hunt': 7, 'couple': 6,
+  'citizenVote': 4, 'citizenAlive': 3, 'check': 5, 'badCheck': -1, 'save': 4, 'mayorVote': 4, 'guard': 7, 'hunt': 7, 'couple': 6,
   'mafiaKill': 5, 'mafiaAlive': 3, 'godfatherKill': 6, 'decisive': 3, 'framedOut': 6, 'silenceKey': 4, 'silence': 2,
   'jesterVote': 2, 'jesterVoteCap': 10, 'jesterOut': 20, 'skKill': 6,
 };
@@ -33,7 +34,7 @@ List<List<PerfPart>> perf(Winner? winner, List<Role> roles, List<bool> alive, St
         final r = roles[i], out = <PerfPart>[];
         void add(String k, int n, int each) { if (n != 0) out.add((k: k, n: n, pts: n * each)); }
         final godfather = r == Role.mafia && i == sheikh;
-        if (r == Role.citizen) {
+        if (r != Role.mafia && r != Role.jester && r != Role.killer && r != Role.mayor) { // the town (the Mayor has his own vote points)
           add('votes', st.votes.where((x) => x.$1 == i && roles[x.$2] == Role.mafia).length, P['citizenVote']!);
           add('alive', alive[i] ? 1 : 0, P['citizenAlive']!);
         }

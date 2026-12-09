@@ -90,6 +90,10 @@ class _HistoryState extends State<HistoryScreen> {
                     if (d['mine'] != null) l.youPlayed(roleName(l, roleOf(d['mine']) ?? Role.citizen)),
                     l.rcSub((d['players'] as List).length, d['days'] as int),
                   ].join(' · '), style: TextStyle(color: C.mute)),
+                  // [2026-12-09] the player of the game, as in the Online list
+                  if (d['best'] case final ({int seat, String why, int? n, List<MvpPart>? parts}) b)
+                    Text('${l.mvpT}: ${((d['players'] as List)[b.seat] as Map)['name']} · ${mvpWhy(l, b)}', key: Key('wifiMvp_${g['id']}'),
+                        maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: C.dim, fontSize: 12)),
                   WifiApproval(account: widget.account, prefs: widget.prefs, gameKey: g['id'] as String, server: server[g['id']], game: g, compact: true),
                 ]),
                 onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => GameDetail(account: widget.account, id: '', local: d))),
@@ -105,6 +109,7 @@ class _HistoryState extends State<HistoryScreen> {
       'winner': s.winner?.name, 'days': s.day, 'valid': true, 'host': false, 'log': s.log.map((e) => e.toJson()).toList(), 'stats': s.stats.toJson(), 'sheikh': s.sheikh, 'framer': s.framer,
       'players': [for (var i = 0; i < s.names.length; i++) {'seat': i, 'name': s.names[i], 'role': s.roles[i].name, 'alive': s.alive[i]}],
       'mine': my >= 0 && my < s.roles.length ? s.roles[my].name : null,
+      'best': s.winner == null ? null : mvp(s.winner!, s.roles, s.alive, s.stats, s.sheikh),
     };
   }
 

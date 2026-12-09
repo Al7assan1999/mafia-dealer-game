@@ -36,9 +36,10 @@ export const TIERS = [{ tier: 'bronze', from: -Infinity }, { tier: 'silver', fro
 export type Tier = (typeof TIERS)[number]['tier'];
 export const tierOf = (rating: number): Tier => [...TIERS].reverse().find(t => rating >= t.from)!.tier;
 
-/** Performance points (his §9). */
+/** Performance points (his §9; 2026-12-09, Muse's MVP fix: every town role but the Mayor gets the vote and alive
+ *  points, a save 4, a miss −1). */
 export const PERF = {
-  citizenVote: 4, citizenAlive: 3, check: 5, badCheck: -2, save: 7, mayorVote: 4, guard: 7, hunt: 7, couple: 6,
+  citizenVote: 4, citizenAlive: 3, check: 5, badCheck: -1, save: 4, mayorVote: 4, guard: 7, hunt: 7, couple: 6,
   mafiaKill: 5, mafiaAlive: 3, godfatherKill: 6, decisive: 3, framedOut: 6, silenceKey: 4, silence: 2,
   jesterVote: 2, jesterVoteCap: 10, jesterOut: 20, skKill: 6,
 };
@@ -90,7 +91,7 @@ export function perf(g: Game): { k: PerfPart; n: number; pts: number }[][] {
     const rr = rateRole(r, i, { sheikh: g.sheikh }), out: { k: PerfPart; n: number; pts: number }[] = [];
     const add = (k: PerfPart, n: number, each: number) => { if (n) out.push({ k, n, pts: n * each }); };
     const mine = <T extends unknown[]>(xs: T[] | undefined) => (xs ?? []).filter(x => x[0] === i);
-    if (r === 'citizen') {
+    if (r !== 'mafia' && r !== 'jester' && r !== 'killer' && r !== 'mayor') {  // the town (the Mayor has his own vote points)
       add('votes', mine(st.votes).filter(([, q]) => g.roles[q] === 'mafia').length, P.citizenVote);
       add('alive', g.alive[i] ? 1 : 0, P.citizenAlive);
     }

@@ -27,6 +27,6 @@ void main() {
     expect(perfTotal(perf(Winner.jester, [m, j, c, c], [true, false, true, true], Stats(jesterVotes: [(1, 2)]))[1]), 24);
     final q = perf(Winner.killer, [m, m, d, k, c], [false, false, false, true, false], Stats(silences: [(1, 2), (1, 4)], skKills: [(3, 4)]), 0);
     expect([perfTotal(q[1]), perfTotal(q[3])], [6, 6]);
-    expect(perfTotal(perf(Winner.citizens, [t, m, c], [true, false, true], Stats(checks: [(0, 2, 'framed'), (0, 2, 'miss'), (0, 1, 'hit')]))[0]), 5 - 2);
+    expect(perfTotal(perf(Winner.citizens, [t, m, c], [true, false, true], Stats(checks: [(0, 2, 'framed'), (0, 2, 'miss'), (0, 1, 'hit')]))[0]), 3 + 5 - 1); // alive, a find, a miss (the framed check costs nothing)
   });
 }

@@ -210,3 +210,11 @@ outcome (agreed / his ruling / waiting), one line of why. Decisions before 2026-
   prompts each used a whole 5-hour limit and 13-15% of the week.
 - 2026-12-09, team models: `quin` back on Opus 5.5; `brad` and `david` stay on Sonnet 5.5; Ben and Danial run in the main session (Opus 5.5). Why: Opus is available again, and adversarial review is where the depth pays off.
 - 2026-12-09 · Sprint 27 PRD (the online lag fix) signed off as written, with Ben's answers: Q1 the timing log line stays for good; Q2 server-only release, no app build; Q3 the rating row and the host's valid / invalid may follow the end screen by a moment. Q4 (P1–P3) not ruled: kept as proposals for later.
+- 2026-12-09 · suggestion box (4 open): (1) points by level (Elo-style): **no**, the Sprint 24 rating stays; (2) Arabic
+  narration voice: **not before production**; (3) Farouq's joke: ignored; (4) Maher's "5 minutes": he asks him to clarify.
+  Next: Google Play in-app updates for the Play build; then an audit of why the MVP is almost always a citizen.
+- 2026-12-09 · MVP points (the audit's fix, Muse's prompt, his word): every town role but the Mayor gets +4 per right
+  vote and +3 alive (as the Citizen); a Doctor save +4 (was 7); a Detective find +5, a miss −1 (was −2). Nothing else
+  changes (the Mayor, the other roles, best-per-role's rule). Applied to every game: all ratings, seasons, the +5 MVP
+  bonus and role stats recalculated from the records (scripts/ratings.ts); all time stays the best season. History
+  shows the MVP for old games too (the list replays their record) and in the Wi-Fi list.

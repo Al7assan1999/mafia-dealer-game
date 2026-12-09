@@ -1,6 +1,6 @@
 // Online rooms (create / look up), room invites and join requests, the bell, and the history of online games.
 import { Hono } from 'hono';
-import { mvp, perf, type Role, type Winner } from '@mafia/engine';
+import { mvp, perf, replay, type GameRecord, type Role, type Winner } from '@mafia/engine';
 import { Handled, Invite, JoinRequest, MarkGame, MarkRead, type Notification } from '@mafia/protocol';
 import { syncRating } from './ratings.ts';
 import { notify } from './hub.ts';
@@ -147,9 +147,11 @@ const forOld = <T extends { parts?: { k: string }[] }>(b: T) => (b.parts ? { ...
 games.get('/', async c => {
   const { results } = await c.env.DB.prepare(
     `SELECT g.id, g.winner, g.days, g.valid, g.played_at, g.stats, p.seat, p.role, p.alive,
+            CASE WHEN instr(g.stats, '"order"') = 0 AND NOT EXISTS (SELECT 1 FROM rating_changes x WHERE x.game_id = g.id AND x.mvp > 0)
+              THEN g.record END AS record,  -- only an old game the rating never paid an MVP for (a few): replays cost CPU
             (SELECT json_group_array(json_array(q.seat, q.name, q.role, q.alive)) FROM game_players q WHERE q.game_id = g.id) AS seats
      FROM game_players p JOIN games g ON g.id = p.game_id WHERE p.user_id = ? AND g.source = 'online' ORDER BY g.played_at DESC LIMIT 100`)
-    .bind(c.var.user.id).all<{ id: string; winner: Winner; days: number; valid: number; played_at: number; stats: string; seat: number; role: string; alive: number; seats: string }>();
+    .bind(c.var.user.id).all<{ id: string; winner: Winner; days: number; valid: number; played_at: number; stats: string; seat: number; role: string; alive: number; seats: string; record: string | null }>();
   // [S24, Quin Q6] a rated game's MVP is the one the rating paid (it replayed the record: the Godfather, the 1.7.0 facts)
   const ids = results.map(r => r.id);
   const paid = new Map(ids.length ? (await c.env.DB.prepare(`SELECT game_id, seat FROM rating_changes WHERE mvp > 0 AND game_id IN (${ids.map(() => '?').join(',')})`)
@@ -158,8 +160,12 @@ games.get('/', async c => {
   return c.json({ games: results.map(r => {
     const seats = (JSON.parse(r.seats) as [number, string, Role, number][]).sort((x, y) => x[0] - y[0]);
     let best: ReturnType<typeof mvp> = null;  // one odd row never breaks the list: it just has no MVP
-    // [Quin Q3] only games that kept the MVP's facts (1.5.0 on); an older game's page replays its record instead
+    // [Quin Q3] games that kept the MVP's facts (1.5.0 on) from their stats; an older game (2026-12-09) from its record, as its page
     if ('order' in JSON.parse(r.stats)) try { best = mvp({ winner: r.winner, roles: seats.map(x => x[2]), alive: seats.map(x => !!x[3]), stats: { first: null, kills: [], outs: [], saves: [], caught: [], ...JSON.parse(r.stats) } }); } catch { /* none */ }
+    else if (r.record) try {
+      const x = replay(JSON.parse(r.record) as GameRecord);
+      if (x.ok && x.state.winner) best = mvp({ winner: x.state.winner, roles: x.state.roles, alive: x.state.alive, stats: x.state.stats, sheikh: x.state.sheikh });
+    } catch { /* none */ }
     const seat = paid.get(r.id);
     if (seat !== undefined && best?.seat !== seat) try {
       const g = { winner: r.winner, roles: seats.map(x => x[2]), alive: seats.map(x => !!x[3]), stats: { first: null, kills: [], outs: [], saves: [], caught: [], ...JSON.parse(r.stats) } };

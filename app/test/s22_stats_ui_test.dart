@@ -43,7 +43,8 @@ void main() {
       ...night({0: 5, 2: 2, 3: 0, 4: 0, 5: 0}), const Action.startDay(), const Action.decide(0)], 'end', 0);
     expect(g.s.winner, Winner.citizens);
     await t.pump();
-    expect(find.text('caught 1 Mafia (+5)'), findsOneWidget, reason: '[S24] his §9: a Mafia found (+5); the Godfather\'s check costs nothing');
+    // [2026-12-09] the Detective is alive too (+3), as every town role
+    expect(find.text('${LEn().mpAlive} (+3), caught 1 Mafia (+5)'), findsOneWidget, reason: '[S24] his §9: a Mafia found (+5); the Godfather\'s check costs nothing');
     const b = (seat: 0, why: 'points', n: 9, parts: [(k: 'caught', n: 1, pts: 5), (k: 'votes', n: 1, pts: 4)]);
     expect(mvpWhy(LEn(), b), 'caught 1 Mafia (+5), 1 right vote (+4)');
     expect(mvpWhy(LAr(), b), 'كشف واحدًا من المافيا (+5)، تصويت صحيح (+4)');
