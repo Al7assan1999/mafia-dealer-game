@@ -39,6 +39,17 @@ const rng = () => crypto.getRandomValues(new Uint32Array(1))[0] / 4294967296;
 const running = (st: RoomState) => !!st.game && st.game.phase !== 'end';
 const statusOf = (st: RoomState): 'lobby' | 'game' => (running(st) ? 'game' : 'lobby');
 
+/** [Quin R1] allSettled never rejects: its failed writes are logged here (a presence outage shows in Workers Logs). */
+const logFailed = (r: unknown) => { if (Array.isArray(r)) for (const x of r) if (x?.status === 'rejected') console.error('presence', x.reason); };
+
+type Cause = 'message' | 'timer' | 'join' | 'close' | 'op';
+/** Sprint 27 (AC7): one log line per room change, for Workers Logs. Only the room code: no player data.
+ *  toBroadcastMs: from the message (or timer, join, closed socket) arriving to everyone being told, queue included.
+ *  afterMs: the database work after it on the main line (a finished game's record, rating and titles). */
+export function timing(room: string, why: Cause, toBroadcastMs: number, afterMs: number) {
+  return { t: 'room_timing', room, why, toBroadcastMs, afterMs };
+}
+
 /** Seat names: display names, with handles (then numbers) where two would be the same. */
 function seatNames(ms: Member[]) {
   const n = (k: string) => ms.filter(m => nameKey(m.display) === k).length;
@@ -57,11 +68,29 @@ export class Room extends DurableObject<Env> {
   }
 
   /** One change at a time: awaiting D1 or another object lets the next message in, and it would start from the old
-   *  state (two joins at once, one lost). Every entry point goes through here. */
-  private serial<T>(fn: () => Promise<T>): Promise<T> {
-    const p = this.queue.then(fn);
+   *  state (two joins at once, one lost). Every entry point goes through here. `why` and the arrival time feed the
+   *  timing line (Sprint 27, AC7): the wait a player feels starts when the message arrives, queue included. */
+  private serial<T>(fn: () => Promise<T>, why: Cause = 'message'): Promise<T> {
+    const at = Date.now();
+    const p = this.queue.then(() => { this.cause = { why, at }; return fn(); });
     this.queue = p.catch(() => {});
     return p;
+  }
+  private cause: { why: Cause; at: number } = { why: 'message', at: 0 };
+
+  /** Sprint 27 (AC2): presence and the room's status in D1 go on their own line, one at a time in the order they were
+   *  made, each with its final values (the last one wins). A move never waits for them; a D1 error costs presence,
+   *  never the game. The object keeps running while this I/O is in flight ([Quin Q6]: ctx.waitUntil does nothing in a
+   *  Durable Object); a deploy in the middle can leave presence stale until the next change (E9). */
+  private later(fn: () => Promise<unknown>) {
+    this.presence = this.presence.then(fn).then(logFailed, e => console.error('presence', e));
+  }
+  private presence: Promise<unknown> = Promise.resolve();
+  /** The room's code, status and size now, to these members' presence (on the line, values taken now). [Quin Q2]
+   *  allSettled: the next job starts only when every write of this one is done, failed or not. */
+  private presenceOf(st: RoomState, uids: string[]) {
+    const code = st.code, now = statusOf(st), size = st.members.filter(m => !m.left).length;
+    this.later(() => Promise.allSettled(uids.map(uid => setRoom(this.env, uid, code, now, size))));
   }
 
   private async load() {
@@ -163,10 +192,12 @@ export class Room extends DurableObject<Env> {
     return null;
   }
 
-  /** After every change: save, record a finished game, update presence, the alarm, and tell everyone. */
-  private async commit(st: RoomState, before: 'lobby' | 'game', except?: WebSocket) {
+  /** After every change: save, the alarm, **tell everyone**, then the database (Sprint 27: players never wait for D1).
+   *  Presence and the room's status go on their own line (`later`). A finished game is recorded after the end screen
+   *  went out, still on the main line (so "Play again" and the host's mark wait for it), and a second `room` message
+   *  carries its gameId. `join`: a phone joining whose presence the size change doesn't already cover. */
+  private async commit(st: RoomState, before: 'lobby' | 'game', except?: WebSocket, join?: string) {
     this.settleAway(st, Date.now());  // [S24] before the save: who died while away
-    if (st.game?.phase === 'end' && !st.gameId) await this.saveGame(st);
     // the night summary names who the Doctor protected and the Detective checked: only in the history at the end
     const events = this.events.filter(e => e.t !== 'night'); this.events = [];
     st.rev++;
@@ -174,16 +205,21 @@ export class Room extends DurableObject<Env> {
       st.past.push({ rev: st.rev, events });
       while (st.past.reduce((n, p) => n + p.events.length, 0) > KEEP_EVENTS) st.cut = st.past.shift()!.rev;
     }
+    const now = statusOf(st), size = st.members.filter(m => !m.left).length, moved = now !== before || st.sizeSent !== size;
+    if (moved) st.sizeSent = size;  // P3: friends see how many are in the room
     await this.save(st);
-    const now = statusOf(st), size = st.members.filter(m => !m.left).length;
-    if (now !== before) await this.env.DB.prepare('UPDATE rooms SET status = ? WHERE code = ? AND closed_at IS NULL').bind(now, st.code).run();
-    if (now !== before || st.sizeSent !== size) {  // P3: friends see how many are in the room
-      st.sizeSent = size;
-      await this.save(st);
-      await Promise.all(st.members.filter(m => !m.left).map(m => setRoom(this.env, m.uid, st.code, now, size)));
-    }
     await this.schedule(st);
     this.broadcast(st, events, except);
+    const sent = Date.now();
+    if (now !== before) { const code = st.code; this.later(() => this.env.DB.prepare('UPDATE rooms SET status = ? WHERE code = ? AND closed_at IS NULL').bind(now, code).run()); }
+    if (moved) this.presenceOf(st, st.members.filter(m => !m.left).map(m => m.uid));
+    else if (join) this.presenceOf(st, [join]);
+    if (st.game?.phase === 'end' && !st.gameId) {
+      // a D1 error leaves gameId null: the next change tries again (and rateMissed rates it within the hour)
+      try { await this.saveGame(st); } catch (e) { console.error('saveGame', e); }
+      if (st.gameId) { st.rev++; await this.save(st); this.broadcast(st, [], except); }
+    }
+    console.log(timing(st.code, this.cause.why, sent - this.cause.at, Date.now() - sent));
   }
 
   /** 1.7.0 (Q7): a seated player still alive who has no phone in the room: away from now (if not already). */
@@ -226,6 +262,7 @@ export class Room extends DurableObject<Env> {
         .bind(id, seat, st.seats[seat], name, g.roles[seat], g.alive[seat] ? 1 : 0)),
     ]);
     st.gameId = id; st.valid = true;
+    await this.save(st);  // [Quin Q8] at once: a reset before the commit's save would record (and rate) the game twice
     // 1.7.0 (Sprint 24): an online game is rated as it is saved, once
     try { await rateGame(db, { id, playedAt: end, s: g, uids: st.seats, left: this.leavers(st, end) }, end); } catch (e) { console.error('rate', e); }
     await refreshTitles(this.env, { push: fcmSender, now: () => Date.now() }, false, { game: id });  // [S22] the totals count it
@@ -233,8 +270,10 @@ export class Room extends DurableObject<Env> {
 
   private async close(st: RoomState, why: 'closed') {
     for (const ws of this.sockets()) { this.out(ws, { t: 'bye', why }); try { ws.close(4000, why); } catch { /* gone */ } }
+    // awaited: until it's written a join would open the room again (it reads `rooms` when the state is gone)
     await this.env.DB.prepare('UPDATE rooms SET closed_at = ? WHERE code = ? AND closed_at IS NULL').bind(Date.now(), st.code).run();
-    await Promise.all(st.members.map(m => setRoom(this.env, m.uid, null, '')));
+    const uids = st.members.map(m => m.uid), code = st.code;  // presence: out of this room, after anything on the line
+    this.later(() => Promise.allSettled(uids.map(uid => setRoom(this.env, uid, null, '', 0, code))));
     await this.ctx.storage.deleteAlarm();
     await this.ctx.storage.deleteAll();
   }
@@ -253,13 +292,13 @@ export class Room extends DurableObject<Env> {
     if (running(st) && seat >= 0 && st.game!.alive[seat]) (st.gone ??= []).push(uid);
     st.ready = st.ready.filter(x => x !== uid);
     for (const w of this.sockets(uid)) { this.out(w, { t: 'bye', why }); try { w.close(4000, why); } catch { /* gone */ } }
-    await setRoom(this.env, uid, null, '');
+    const code = st.code; this.later(() => setRoom(this.env, uid, null, '', 0, code));  // [Quin Q3] only if still in this room
     if (uid === st.hostUid) st.hostUid = st.members.find(x => !x.left)?.uid ?? st.hostUid;
   }
 
   // ---------------------------------------------------------------- connect
 
-  fetch(req: Request) { return this.serial(() => (req.headers.get('x-op') ? this.op(req) : this.join(req))); }
+  fetch(req: Request) { return this.serial(() => (req.headers.get('x-op') ? this.op(req) : this.join(req)), req.headers.get('x-op') ? 'op' : 'join'); }
 
   /** Internal calls from the Worker: reload the blocks (someone blocked or unblocked), or fetch a message for a report. */
   private async op(req: Request) {
@@ -329,9 +368,13 @@ export class Room extends DurableObject<Env> {
       if (since < st.cut) this.out(server, { t: 'missed' });
       else for (const p of st.past) if (p.rev > since) this.out(server, { t: 'events', rev: p.rev, events: p.events });
     }
-    await this.loadBlocks(st);
-    await setRoom(this.env, user.id, st.code, statusOf(st), st.members.filter(x => !x.left).length);
-    await this.commit(st, before);
+    // before the chat below: it isn't delivered across a block. [Quin Q7] D1 down: the blocks the room already had
+    const had = st.blocks;
+    try { await this.loadBlocks(st); } catch (e) { st.blocks = had; console.error('blocks', e); }
+    // [Quin Q4] a phone entering this room: its room code before the socket (an invite or a join request checks it
+    // at once: "Invite from Home" 600 ms later). A phone coming back is already in: its presence goes on the line.
+    if (user.room_code !== code) try { await this.env.DB.prepare('UPDATE users SET room_code = ? WHERE id = ?').bind(code, user.id).run(); } catch (e) { console.error('presence', e); }
+    await this.commit(st, before, undefined, user.id);  // Sprint 27 (AC4): the rest of presence after the socket, on the line
     const chat = (await this.ctx.storage.get<ChatState>('chat')) ?? newChat(), w = this.who(st);
     this.out(server, { t: 'chatAll', msgs: chat.msgs.filter(x => canSee(x, m!.cn, w) && !this.hides(st, user.id, x.from)) });
     return new Response(null, { status: 101, webSocket: client, headers: PROTO });
@@ -345,12 +388,12 @@ export class Room extends DurableObject<Env> {
       const uid = this.uidOf(ws);
       if (uid && !this.online(uid, ws)) this.markAway(st, uid, Date.now());  // 1.7.0: his last phone closed
       await this.commit(st, statusOf(st), ws);  // online dots and the host's controls may move
-    });
+    }, 'close');
   }
   async webSocketError(ws: WebSocket) { await this.webSocketClose(ws, 1011); }
 
   /** The night timer ran out (unfinished turns are skipped), 1.6.0: the vote timer ran out, or the room sat empty for 12 hours. */
-  alarm() { return this.serial(() => this.tick()); }
+  alarm() { return this.serial(() => this.tick(), 'timer'); }
   private async tick() {
     const st = await this.load(); if (!st) return;
     const before = statusOf(st), now = Date.now();
@@ -386,6 +429,11 @@ export class Room extends DurableObject<Env> {
     const err = (error: string) => { this.out(ws, { t: 'err', error, ref: inp.t }); };
     const isHost = this.hostOf(st) === uid, seat = st.seats.indexOf(uid), before = statusOf(st), g = st.game;
     st.lastActive = Date.now();
+    // [Quin Q1] a finished game whose save failed is saved before the table moves on, or the table stays (never lost)
+    if ((inp.t === 'deal' || inp.t === 'lobby') && isHost && g?.phase === 'end' && !st.gameId) {
+      try { await this.saveGame(st); } catch (e) { console.error('saveGame', e); }
+      if (!st.gameId) return err('server');
+    }
 
     if (inp.t === 'chat' || inp.t === 'react' || inp.t === 'edit') return this.chat(st, ws, m.cn, inp);
     // a phone resending its night choice, vote or "ready" after a drop: already applied, nothing to do

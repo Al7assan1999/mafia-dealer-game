@@ -104,7 +104,7 @@ describe('an online game, played through the room', () => {
       host.send({ t: 'startDay' }); await host.until(() => host.view.phase === 'day', 'day');
       host.send({ t: 'startVote', open: false }); await host.until(() => host.view.phase === 'vote', 'vote');
       for (const p of ps) if (p !== victim) p.send({ t: 'vote', choice: p === maf ? 'none' : maf.view.seat, id: p.view.voteId });
-      await host.until(() => host.view.phase === 'end', 'the town wins');
+      await host.until(() => host.view.phase === 'end' && host.room.gameId, 'the town wins, saved');
       const row = await DB().prepare('SELECT result FROM rating_changes WHERE uid = ?').bind(uid).first<{ result: string }>();
       expect(row?.result, `away ${awayMs} ms`).toBe(want === 'loss' ? 'win' : 'left');  // his town won; away long enough: he left
     }
@@ -127,7 +127,7 @@ describe('an online game, played through the room', () => {
     for (const p of ps) if (p !== leaver && p !== maf) p.send({ t: 'vote', choice: maf.view.seat, id: p.view.voteId });
     maf.send({ t: 'vote', choice: 'none', id: maf.view.voteId });
     host.send({ t: 'continue' });
-    await host.until(() => host.view.phase === 'end', 'the end');
+    await host.until(() => host.view.phase === 'end' && host.room.gameId, 'the end, saved');
     await host.until(async () => true, 'saved');
     const rows = (await DB().prepare('SELECT uid, result, change FROM rating_changes').all<{ uid: string; result: string; change: number }>()).results;
     expect(rows).toHaveLength(5);

@@ -28,7 +28,7 @@ persona's work is labeled with its name, and the roles hold each other to accoun
 | **[Ben · BA]** | BA / Product Manager (§1, §4) | main session |
 | **[Brad · Market]** | Market and player research, feeds the "[BA] proposals" | `brad` subagent (web only, non-technical) |
 | **[David · Dev]** | Senior Full-Stack Developer (§2) | `david` subagent (Sonnet) builds routine sprints from the PRD and the main session's plan; the main session builds a sprint the PRD marks "build in the main session" |
-| **[Quin · QA]** | Lead QA & Security (§3) | `quin` subagent (Sonnet 5.5): fresh context, cannot edit, reviews the diff against the ACs |
+| **[Quin · QA]** | Lead QA & Security (§3) | `quin` subagent (Opus 5.5): fresh context, cannot edit, reviews the diff against the ACs |
 | **[Danial · Release]** | Release and infrastructure gate (§5) | main session, checklist |
 
 - **Deadlock:** if two personas still disagree after two rounds, stop and show a **⚠️ TEAM DEADLOCK — your call**

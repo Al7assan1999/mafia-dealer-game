@@ -123,6 +123,8 @@ describe('the room', () => {
     await b.until(() => b.me.host === false);
     back.send({ t: 'leave' });  // leaving for good hands it over for good
     await b.until(() => b.me.host === true && b.room.members.length === 3, 'b host for good');
+    // Sprint 27 [Quin Q5]: presence is written after the broadcast, on its own line
+    for (let i = 0; i < 300 && (await DB().prepare('SELECT room_code FROM users WHERE id = ?').bind(t.accts[0].id).first<any>()).room_code !== null; i++) await sleep(10);
     expect((await DB().prepare('SELECT room_code FROM users WHERE id = ?').bind(t.accts[0].id).first<any>()).room_code).toBeNull();
   });
 
@@ -205,8 +207,9 @@ describe('the room', () => {
     expect((await api('GET', '/v1/rooms/' + t.code, t.accts[1].token)).json).toEqual({ error: 'no_room' });
     const stub = roomStub(t.code);
     expect(await runInDurableObject(stub, async (_o, state) => [await state.storage.get('room'), await state.storage.get('chat')])).toEqual([undefined, undefined]);
-    const users = await DB().prepare('SELECT COUNT(*) AS n FROM users WHERE room_code IS NOT NULL').first<any>();
-    expect(users.n).toBe(0);
+    const inRoom = async () => (await DB().prepare('SELECT COUNT(*) AS n FROM users WHERE room_code IS NOT NULL').first<any>()).n;
+    for (let i = 0; i < 300 && await inRoom() > 0; i++) await sleep(10);  // Sprint 27 [Quin Q5]: on the presence line
+    expect(await inRoom()).toBe(0);
   });
 
   it('buzz reaches the host up to the limit; ping reaches everyone', async () => {
@@ -386,6 +389,7 @@ describe('resilience (Sprint 1)', () => {
       host.send({ t: 'mark', valid: true });
     }
     await host.until(() => phaseOf(host) === 'end', 'end');
+    await host.until(() => host.room.gameId, 'saved (Sprint 27: the record follows the end screen)');
     await sleep(100);
     const rows = await DB().prepare('SELECT record, winner FROM games WHERE host_id = ?').bind(t.accts[0].id).all<{ record: string; winner: string }>();
     expect(rows.results.length).toBe(1);

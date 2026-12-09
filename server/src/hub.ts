@@ -20,12 +20,16 @@ export class Hub extends DurableObject<Env> {
     const uid = req.headers.get('x-uid')!;
     if (req.headers.get('upgrade') === 'websocket') {
       const [client, server] = Object.values(new WebSocketPair());
-      const first = this.ctx.getWebSockets().length === 0;
       await this.ctx.storage.put('uid', uid);
       this.ctx.acceptWebSocket(server);
       server.serializeAttachment({ at: Date.now() });
-      if (first) await setOnline(this.env, uid, true);
-      server.send(JSON.stringify({ t: 'unread', n: await unread(this.env.DB, uid, Date.now()) } satisfies HubOut));
+      // Sprint 27 (AC5): the app gets its socket at once; the bell's count ([Quin Q10] first, as before) and online
+      // follow on the line. [Quin Q9] every connect looks (a conditional write): no "first socket" guess to go wrong
+      this.later(async () => {
+        const n = await unread(this.env.DB, uid, Date.now());
+        try { server.send(JSON.stringify({ t: 'unread', n } satisfies HubOut)); } catch { /* closed meanwhile */ }
+        await this.syncOnline(uid);
+      });
       return new Response(null, { status: 101, webSocket: client, headers: { 'Sec-WebSocket-Protocol': 'mafia.v1' } });
     }
     // internal: send a message to this person's open app(s); answers how many got it (0 = the app is closed)
@@ -47,8 +51,18 @@ export class Hub extends DurableObject<Env> {
   async webSocketClose(ws: WebSocket, code: number) {
     try { ws.close(code === 1005 ? 1000 : code, 'bye'); } catch { /* already closed */ }
     if (!this.ctx.getWebSockets().some(w => w !== ws && w.readyState === WebSocket.OPEN)) {
-      const uid = await this.uid(); if (uid) await setOnline(this.env, uid, false);
+      const uid = await this.uid(); if (uid) this.later(() => this.syncOnline(uid));
     }
+  }
+  /** Sprint 27 (AC5): D1 work one at a time, in the order it came. The hub runs while this I/O is in flight
+   *  ([Quin Q6]: ctx.waitUntil does nothing in a Durable Object); a deploy in the middle can cut it (E9). */
+  private later(fn: () => Promise<unknown>) {
+    this.line = this.line.then(fn).catch(e => console.error('hub', e));
+  }
+  private line: Promise<unknown> = Promise.resolve();
+  /** Online = a socket is open now, decided when the write runs: an app that opened and closed at once ends offline. */
+  private syncOnline(uid: string) {
+    return setOnline(this.env, uid, this.ctx.getWebSockets().some(w => w.readyState === WebSocket.OPEN));
   }
   async webSocketError(ws: WebSocket) { await this.webSocketClose(ws, 1011); }
   /** When this socket last showed life: connected, or answered a ping (Cloudflare's auto-response keeps the time). */
@@ -84,15 +98,19 @@ export async function pushPresence(env: Env, uid: string) {
   await Promise.all(results.map(r => pushTo(env, r.id, { t: 'presence', uid, ...p })));
 }
 
+/** Friends hear only a real change (Sprint 27: the hub may write the same value twice in a row). */
 export async function setOnline(env: Env, uid: string, on: boolean) {
-  await env.DB.prepare('UPDATE users SET online = ? WHERE id = ?').bind(on ? 1 : 0, uid).run();
-  await pushPresence(env, uid);
+  const r = await env.DB.prepare('UPDATE users SET online = ?1 WHERE id = ?2 AND online <> ?1').bind(on ? 1 : 0, uid).run();
+  if (r.meta.changes) await pushPresence(env, uid);
 }
-/** In an online room (lobby or game) of `size` players, or out of it (code null). */
-export async function setRoom(env: Env, uid: string, code: string | null, status: '' | 'lobby' | 'game', size = 0) {
+/** In an online room (lobby or game) of `size` players, or out of it (code null). `from`: out of that room only.
+ *  [Quin Q3, R2] a room's late write never touches a player who has moved on to another room: its "in this room"
+ *  needs no room or this one (the joining phone writes its code first), its clear-out needs this one. */
+export async function setRoom(env: Env, uid: string, code: string | null, status: '' | 'lobby' | 'game', size = 0, from?: string) {
   const n = code ? size : 0;
-  const r = await env.DB.prepare('UPDATE users SET room_code = ?, room_status = ?, room_size = ? WHERE id = ? AND (room_code IS NOT ? OR room_status <> ? OR room_size <> ?)')
-    .bind(code, code ? status : '', n, uid, code, code ? status : '', n).run();
+  const r = await env.DB.prepare('UPDATE users SET room_code = ?, room_status = ?, room_size = ? WHERE id = ? AND (room_code IS NOT ? OR room_status <> ? OR room_size <> ?)'
+    + (from ? ' AND room_code = ?' : code ? ' AND (room_code IS NULL OR room_code = ?)' : ''))
+    .bind(code, code ? status : '', n, uid, code, code ? status : '', n, ...(from ? [from] : code ? [code] : [])).run();
   if (r.meta.changes) await pushPresence(env, uid);
 }
 

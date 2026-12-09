@@ -208,3 +208,5 @@ outcome (agreed / his ruling / waiting), one line of why. Decisions before 2026-
   Q25: the role values are looked at again after each season, from its own results, and change only with his word.
 - 2026-12-03, team models: every team member runs on Sonnet 5.5, never Opus (his ruling). Why: two 50-minute Opus
   prompts each used a whole 5-hour limit and 13-15% of the week.
+- 2026-12-09, team models: `quin` back on Opus 5.5; `brad` and `david` stay on Sonnet 5.5; Ben and Danial run in the main session (Opus 5.5). Why: Opus is available again, and adversarial review is where the depth pays off.
+- 2026-12-09 · Sprint 27 PRD (the online lag fix) signed off as written, with Ben's answers: Q1 the timing log line stays for good; Q2 server-only release, no app build; Q3 the rating row and the host's valid / invalid may follow the end screen by a moment. Q4 (P1–P3) not ruled: kept as proposals for later.
