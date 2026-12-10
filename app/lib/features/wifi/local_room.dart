@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:mafia_engine/mafia_engine.dart';
 import 'package:mafia_dealer/core/version.dart';
 import 'package:mafia_dealer/features/wifi/view_json.dart';
+import 'package:mafia_dealer/state/room_conn.dart' show clipOk, voiceBytes, voiceKeep, voiceMs;
 
 export 'package:mafia_dealer/features/wifi/view_json.dart';
 
@@ -86,7 +87,9 @@ class LocalRoom {
   // chat
   var chatSeq = 0;
   final chat = <Map<String, Object?>>[];
-  final _sent = <int, List<int>>{}, _rxs = <int, List<int>>{};
+  final _sent = <int, List<int>>{}, _rxs = <int, List<int>>{}, _gets = <int, List<int>>{};
+  /// 1.7.4: the voice clips (message id -> base64), in memory only: a resumed room no longer has them.
+  final voices = <int, String>{}; // ponytail: not in the resume snapshot (it'd grow by MBs); add if hosts resume mid-chat often
   // sockets and when each last showed life
   final conns = <LanConn>[];
   final _seen = <LanConn, int>{};
@@ -110,6 +113,7 @@ class LocalRoom {
     return {
       'code': code, 'rules': rules.toJson(), 'counts': {'mafia': mafia, 'doctor': 1, 'detective': detective}, 'mode': mode, 'bodyguard': bodyguard, 'buzzMax': buzzMax, 'kick': kick,
       'status': status, 'deal': deal, 'gameId': gameId, 'valid': valid, 'oldAll': false, // [S23] this phone's All has every role
+      'chat2': true, // 1.7.4: this host knows voice messages and deleting (a 1.7.3 host doesn't: its guests don't offer them)
       'members': [
         for (final m in _here)
           {
@@ -226,7 +230,12 @@ class LocalRoom {
     final uid = c.uid, m = _here.where((x) => x.uid == uid).firstOrNull, t = inp['t'];
     if (m == null) return _out(c, {'t': 'err', 'error': 'not_member'});
     void err(String e) => _out(c, {'t': 'err', 'error': e, 'ref': t});
-    if (t == 'chat' || t == 'react' || t == 'edit') return _chat(c, m.cn, inp);
+    if (t == 'chat' || t == 'voice' || t == 'react' || t == 'edit' || t == 'del') return _chat(c, m.cn, inp);
+    if (t == 'voiceGet') {
+      final id = inp['id'], msg = chat.where((x) => x['id'] == id).firstOrNull, data = voices[id];
+      if (!_rate(_gets, m.cn, 30, now()) || msg == null || data == null || !_canSee(msg, m.cn, _who())) return _out(c, {'t': 'err', 'error': 'not_found', 'ref': 'voice:$id'});
+      return _out(c, {'t': 'voiceData', 'id': id, 'data': data});
+    }
     final key = t == 'night' || t == 'vote' || t == 'ready' || t == 'hunt' ? jsonEncode(inp) : null;
     if (key != null && lastIn[uid] == key) return; // a repeat after a drop: already applied
     const hostOnly = {'setup', 'deal', 'start', 'startDay', 'timer', 'startVote', 'nextNight', 'continue', 'kick', 'unmute', 'ping', 'mark', 'lobby', 'close'};
@@ -394,41 +403,57 @@ class LocalRoom {
 
   void _chat(LanConn c, int me, Map<String, Object?> inp) {
     final w = _who(), t = now(), out = w.outs.contains(me);
-    void err(String e) => _out(c, {'t': 'err', 'error': e, 'ref': inp['t'] == 'chat' ? inp['cid'] : inp['t']});
+    final send = inp['t'] == 'chat' || inp['t'] == 'voice';
+    void err(String e) => _out(c, {'t': 'err', 'error': e, 'ref': send ? inp['cid'] : inp['t']});
     Map<String, Object?> msg;
     var mentions = <int>[];
-    if (inp['t'] == 'chat') {
-      final to = inp['to'] as int? ?? -1, text = ((inp['text'] as String?) ?? '').trim();
+    if (send) {
+      final voice = inp['t'] == 'voice', to = inp['to'] as int? ?? -1, text = voice ? '🎤' : ((inp['text'] as String?) ?? '').trim();
+      final ms = inp['ms'], data = inp['data'];
       if (text.isEmpty || text.length > 200) return err('bad_request');
+      if (voice && (ms is! int || ms < 300 || ms > voiceMs || data is! String || data.length > (voiceBytes / 3).ceil() * 4 || !RegExp(r'^[A-Za-z0-9+/]+={0,2}$').hasMatch(data) || !clipOk(data, ms))) return err('bad_request');
       if (to != -1 && (!w.members.contains(to) || to == me)) return err('to');
       if (out && to != -1 && !w.outs.contains(to)) return err('out');
-      msg = {'id': 0, 'from': me, 'to': to, 'text': text, 'at': t, if (out && to == -1) 'outOnly': true};
+      msg = {'id': 0, 'from': me, 'to': to, 'text': text, 'at': t, if (out && to == -1) 'outOnly': true, if (voice) 'voice': ms};
       final reply = inp['reply'] as int?;
       if (reply != null) {
         final r = chat.where((x) => x['id'] == reply).firstOrNull;
-        if (r == null || _conv(r) != _conv(msg) || !_canSee(r, me, w)) return err('reply');
+        if (r == null || r['deleted'] == true || _conv(r) != _conv(msg) || !_canSee(r, me, w)) return err('reply');
         msg['reply'] = reply;
       }
       mentions = {...((inp['mentions'] as List?) ?? const []).cast<int>()}.where((x) => x != me && w.members.contains(x) && _canSee(msg, x, w)).toList();
-      if (mentions.isNotEmpty) msg['mentions'] = mentions;
+      if (voice) { mentions = []; } else if (mentions.isNotEmpty) { msg['mentions'] = mentions; }
       if (!_rate(_sent, me, 8, t)) return err('slow_down');
       msg['id'] = ++chatSeq;
       chat.add(msg);
+      if (voice) {
+        voices[msg['id'] as int] = data as String;
+        while (voices.length > voiceKeep) { voices.remove(voices.keys.first); } // [Quin Q14] the newest 60 (the map keeps insertion order)
+      }
       final same = chat.where((x) => _conv(x) == _conv(msg)).toList();
-      if (same.length > chatKeep) { final drop = same.take(same.length - chatKeep).map((x) => x['id']).toSet(); chat.removeWhere((x) => drop.contains(x['id'])); }
+      if (same.length > chatKeep) { final drop = same.take(same.length - chatKeep).map((x) => x['id']).toSet(); chat.removeWhere((x) => drop.contains(x['id'])); voices.removeWhere((k, _) => drop.contains(k)); }
     } else if (inp['t'] == 'react') {
       final m = chat.where((x) => x['id'] == inp['id']).firstOrNull, rx = inp['rx'] as int? ?? -1;
-      if (m == null || !_canSee(m, me, w) || rx < 0 || rx >= 30) return err('not_found');
+      if (m == null || m['deleted'] == true || !_canSee(m, me, w) || rx < 0 || rx >= 30) return err('not_found');
       if (out && m['to'] == -1 && m['outOnly'] != true) return err('out');
       if (!_rate(_rxs, me, 20, t)) return err('slow_down');
-      final rxs = Map<String, Object?>.from((m['rx'] as Map?) ?? {}), list = [...((rxs['$rx'] as List?) ?? const []).cast<int>()];
-      list.contains(me) ? list.remove(me) : list.add(me);
-      list.isEmpty ? rxs.remove('$rx') : rxs['$rx'] = list;
+      // one reaction per player per message: picking another replaces it, the same one again takes it off
+      final rxs = <String, Object?>{}, had = (((m['rx'] as Map?)?['$rx'] as List?) ?? const []).contains(me);
+      ((m['rx'] as Map?) ?? {}).forEach((k, v) { final l = [...(v as List).cast<int>()]..remove(me); if (l.isNotEmpty) rxs['$k'] = l; });
+      if (!had) rxs['$rx'] = [...((rxs['$rx'] as List?) ?? const []).cast<int>(), me];
       rxs.isEmpty ? m.remove('rx') : m['rx'] = rxs;
+      msg = m;
+    } else if (inp['t'] == 'del') { // 1.7.4: my own message, for everyone; it stays as "deleted"
+      final m = chat.where((x) => x['id'] == inp['id']).firstOrNull;
+      if (m == null || m['from'] != me || m['deleted'] == true) return err('not_found');
+      for (final k in ['rx', 'mentions', 'edited', 'voice']) { m.remove(k); }
+      voices.remove(m['id']); // no reports on Wi-Fi: nothing to keep it for
+      m['text'] = '🚫';
+      m['deleted'] = true;
       msg = m;
     } else {
       final m = chat.where((x) => x['id'] == inp['id']).firstOrNull, text = ((inp['text'] as String?) ?? '').trim();
-      if (m == null || m['from'] != me || text.isEmpty || text.length > 200) return err('not_found');
+      if (m == null || m['from'] != me || m['voice'] != null || m['deleted'] == true || text.isEmpty || text.length > 200) return err('not_found');
       if (t - (m['at'] as int) > chatEditMs) return err('too_late');
       m['text'] = text;
       m['edited'] = true;
@@ -437,7 +462,7 @@ class LocalRoom {
     for (final s in List.of(conns)) {
       final mm = _here.where((x) => x.uid == s.uid).firstOrNull;
       if (mm == null || !_canSee(msg, mm.cn, w)) continue;
-      _out(s, {'t': 'chat', 'msg': msg, if (s == c && inp['t'] == 'chat') 'cid': inp['cid']});
+      _out(s, {'t': 'chat', 'msg': msg, if (s == c && send) 'cid': inp['cid']});
       if (mentions.contains(mm.cn)) _out(s, {'t': 'mention', 'id': msg['id'], 'from': me});
     }
     onChange?.call(this);

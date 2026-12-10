@@ -202,13 +202,20 @@ class FakeServer {
         'at': 1795700000000 + _n, 'shot': body['image'] != null, 'image': body['image']});
       return ok({'id': 'f$_n'});
     }
+    if (path.startsWith('/v1/feedback/') && path.endsWith('/reply') && m == 'POST') { // 1.7.4: the player answers
+      final g = feedback.where((x) => x['id'] == path.split('/')[3] && x['by'] == me).firstOrNull;
+      if (g == null) return err(404, 'not_found');
+      g['thread'] = [...((g['thread'] as List?) ?? const []), {'by': 'player', 'text': body['text']}]; g['status'] = 'new';
+      return ok({'ok': true});
+    }
     if (path.startsWith('/v1/admin/feedback')) {
       if (me != admin) return err(403, 'forbidden');
       final id = path.length > '/v1/admin/feedback/'.length ? path.split('/').last : null, f = feedback.where((x) => x['id'] == id).firstOrNull;
       if (m == 'POST' && path.endsWith('/reply')) {  // 1.7.2
         final g = feedback.where((x) => x['id'] == path.split('/')[4]).firstOrNull;
         if (g == null) return err(404, 'not_found');
-        g['reply'] = body['text']; g['status'] = 'done';
+        g['reply'] = body['text']; g['thread'] = [...((g['thread'] as List?) ?? const []), {'by': 'team', 'text': body['text']}];
+        if (g['status'] == 'new') g['status'] = 'read'; // 1.7.4: a reply isn't "done"
         return ok({'ok': true});
       }
       if (id == null && m == 'GET') {

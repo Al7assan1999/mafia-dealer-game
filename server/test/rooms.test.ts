@@ -238,6 +238,10 @@ describe('chat', () => {
     await a.until(() => a.got(m => m.t === 'chat' && m.msg.reply === id));
     b.send({ t: 'react', id, rx: 4 });
     await a.until(() => a.got(m => m.t === 'chat' && m.msg.id === id && m.msg.rx?.[4]?.length === 1), 'reaction');
+    b.send({ t: 'react', id, rx: 0 });  // one reaction per player: another one replaces it
+    await a.until(() => a.got(m => m.t === 'chat' && m.msg.id === id && m.msg.rx?.[0]?.length === 1 && !m.msg.rx[4]), 'replaced');
+    b.send({ t: 'react', id, rx: 0 });  // the same one again takes it off
+    await a.until(() => a.got(m => m.t === 'chat' && m.msg.id === id && !m.msg.rx), 'taken off');
     a.send({ t: 'edit', id, text: 'hello everyone' });
     await c.until(() => c.got(m => m.t === 'chat' && m.msg.id === id && m.msg.edited), 'edited');
     b.send({ t: 'edit', id, text: 'not mine' });
@@ -247,6 +251,49 @@ describe('chat', () => {
     const late = await connect(`/v1/rooms/${t.code}/ws`, t.accts[3].token);
     await late.until(() => late.got(m => m.t === 'chatAll'));
     expect(late.got(m => m.t === 'chatAll').msgs.some((m: any) => m.text === 'psst')).toBe(false);
+  });
+
+  it('1.7.4: voice messages: sent like a message, the clip handed out on request to who can see it, never edited', async () => {
+    const t = await table(3), [a, b, c] = t.players, data = btoa('\0\0\0\x18ftypM4A fake aac clip');
+    a.send({ t: 'voice', to: -1, ms: 4200, data, cid: 'v1' });
+    await c.until(() => c.got(m => m.t === 'chat' && m.msg.voice === 4200), 'voice message');
+    const all = c.got(m => m.t === 'chat' && m.msg.voice === 4200).msg;
+    expect(all.text).toBe('🎤');  // what an older app shows
+    await a.until(() => a.got(m => m.t === 'chat' && m.cid === 'v1'), 'ack with cid');
+    c.send({ t: 'voiceGet', id: all.id });
+    await c.until(() => c.got(m => m.t === 'voiceData' && m.id === all.id));
+    expect(c.got(m => m.t === 'voiceData').data).toBe(data);
+    a.send({ t: 'voice', to: b.me.cn, ms: 900, data, cid: 'v2' });
+    await b.until(() => b.got(m => m.t === 'chat' && m.msg.voice === 900));
+    const dm = b.got(m => m.t === 'chat' && m.msg.voice === 900).msg.id;
+    c.send({ t: 'voiceGet', id: dm });  // not c's conversation
+    await c.until(() => c.got(m => m.t === 'err' && m.ref === 'voice:' + dm), 'not for c');
+    a.send({ t: 'edit', id: all.id, text: 'words' });
+    await a.until(() => a.got(m => m.t === 'err' && m.error === 'not_found'), 'no edits');
+    // 1.7.4: deleting my own message: it stays as "deleted" for everyone, its clip goes, nobody else can delete it
+    b.send({ t: 'del', id: all.id });
+    await b.until(() => b.got(m => m.t === 'err' && m.ref === 'del'), 'not b\'s');
+    a.send({ t: 'del', id: all.id });
+    await c.until(() => c.got(m => m.t === 'chat' && m.msg.id === all.id && m.msg.deleted), 'deleted');
+    const gone = c.got(m => m.t === 'chat' && m.msg.id === all.id && m.msg.deleted).msg;
+    expect([gone.text, 'voice' in gone]).toEqual(['🚫', false]);
+    // [Quin Q1] a report still has what was said: the clip, for the admin to hear
+    expect((await api('POST', '/v1/reports', t.accts[2].token, { userId: t.accts[0].id, reason: 'harassment', room: t.code, msgId: all.id })).json).toEqual({ ok: true });
+    const snap = JSON.parse((await DB().prepare('SELECT snapshot FROM reports').first<{ snapshot: string }>())!.snapshot);
+    expect(snap.message).toMatchObject({ text: '🎤', deleted: true, voice: data });
+    // [Quin N1] the same message again: still one report
+    await api('POST', '/v1/reports', t.accts[2].token, { userId: t.accts[0].id, reason: 'spam', room: t.code, msgId: all.id });
+    expect((await DB().prepare('SELECT COUNT(*) AS n FROM reports').first<{ n: number }>())!.n).toBe(1);
+    c.send({ t: 'voiceGet', id: all.id });
+    await c.until(() => c.got(m => m.t === 'err' && m.ref === 'voice:' + all.id), 'clip gone');
+    c.send({ t: 'react', id: all.id, rx: 0 });
+    await c.until(() => c.got(m => m.t === 'err' && m.ref === 'react'), 'no reactions on a deleted message');
+    a.send({ t: 'voice', to: -1, ms: 61_000, data, cid: 'v3' });
+    a.send({ t: 'voice', to: -1, ms: 1000, data: 'not base64!', cid: 'v4' });
+    a.send({ t: 'voice', to: -1, ms: 1000, data: btoa('not an mp4 file at all'), cid: 'v5' });  // [Quin Q2]
+    a.send({ t: 'voice', to: -1, ms: 300, data: btoa('\0\0\0\x18ftyp' + 'x'.repeat(6000)), cid: 'v6' });  // too big for 0.3 s
+    await a.until(() => a.msgs.filter(m => m.t === 'err' && m.error === 'bad_request').length === 4, 'too long; not a clip; not mp4; too big');
+    expect(a.msgs.filter(m => m.t === 'err' && m.error === 'bad_request' && m.ref).map(m => m.ref).sort()).toEqual(['v5', 'v6']);  // v3, v4: refused by the schema
   });
 
   it('out players reach only out players', async () => {
@@ -546,6 +593,12 @@ describe('safety in the room (Sprint 5)', () => {
     const snap = JSON.parse((await DB().prepare('SELECT snapshot FROM reports').first<{ snapshot: string }>())!.snapshot);
     expect(snap.message.text).toBe('hello room');
     expect(snap.room).toBe(t.code);
+    // [Quin Q1] B deletes it; a report made after still has the words
+    b.send({ t: 'del', id });
+    await c.until(() => c.got(m => m.t === 'chat' && m.msg.id === id && m.msg.deleted), 'deleted');
+    await api('POST', '/v1/reports', t.accts[3].token, { userId: t.accts[1].id, reason: 'harassment', room: t.code, msgId: id });  // C's own second report would be a duplicate
+    const snaps = (await DB().prepare('SELECT snapshot FROM reports ORDER BY created_at').all<{ snapshot: string }>()).results.map(r => JSON.parse(r.snapshot).message);
+    expect(snaps.at(-1)).toEqual({ text: 'hello room', at: expect.any(Number), deleted: true });
     // a message by someone else can't be pinned on B
     expect((await api('POST', '/v1/reports', t.accts[2].token, { userId: t.accts[3].id, reason: 'spam', room: t.code, msgId: id })).status).toBe(404);
   });

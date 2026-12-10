@@ -91,6 +91,9 @@ void main() {
     await roomShell(t, (s, me) {});
     await tapKey(t, 'chat');
     await frames(t);
+    expect(find.byTooltip('Record a voice message'), findsOneWidget, reason: '1.7.4: the mic while the box is empty');
+    await t.enterText(find.byKey(const Key('chatText')), 'hi');
+    await frames(t, 1);
     expect(find.byTooltip('Send'), findsOneWidget);
     await t.binding.handlePopRoute();
     await frames(t);

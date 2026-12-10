@@ -85,7 +85,7 @@ describe('limits (S19-2)', () => {
     expect((await send(t, sami.token)).status).toBe(429);
     // Empty takes what the admin saw: one that came in after stays
     const seen = (await t.call('GET', '/v1/admin/feedback', { token: admin.token })).json.items[0].at;
-    await DB().prepare("INSERT INTO feedback (id, user_id, kind, text, info, created_at, updated_at) VALUES ('late', ?, 'idea', 'arrived after', '{}', ?, 1)").bind(admin.id, seen + 5).run();
+    await DB().prepare("INSERT INTO feedback (id, user_id, kind, text, info, created_at, updated_at) VALUES ('late', ?, 'idea', 'arrived after', '{}', ?, ?)").bind(admin.id, seen + 5, seen + 5).run();
     expect((await t.call('DELETE', '/v1/admin/feedback?upto=' + seen, { token: admin.token })).json).toEqual({ deleted: 5 });
     expect((await t.call('GET', '/v1/admin/feedback', { token: admin.token })).json.items.map((x: any) => x.id)).toEqual(['late']);
     expect((await t.call('GET', '/v1/feedback', { token: sami.token })).json.blocked).toBeNull();

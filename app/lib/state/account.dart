@@ -177,6 +177,7 @@ class Account extends ChangeNotifier {
       _try(() => api.post('/v1/reports', {'userId': userId, 'reason': reason, if (note != null && note.trim().isNotEmpty) 'note': note.trim(), 'room': ?room, 'msgId': ?msgId}));
   Future<List<Map<String, Object?>>> openReports() async =>
       ((await _try(() => api.get('/v1/admin/reports')))!['reports'] as List).map((x) => Map<String, Object?>.from(x as Map)).toList();
+  Future<Uint8List> reportVoice(String reportId) async => (await _try(() => api.bytes('/v1/admin/reports/$reportId/voice')))!; // 1.7.4 [Quin Q1]
   Future<void> moderate(String reportId, String action) => _try(() => api.post('/v1/admin/reports/$reportId', {'action': action}));
 
   // ---------------------------------------------------------------- the suggestions box (Sprint 19)
@@ -190,6 +191,7 @@ class Account extends ChangeNotifier {
   Future<Map<String, Object?>> feedbackItem(String id) async => (await _try(() => api.get('/v1/admin/feedback/$id')))!;
   /// 1.7.2: the admin's reply to one message (the player is pushed)
   Future<void> replyFeedback(String id, String text) => _try(() => api.post('/v1/admin/feedback/$id/reply', {'text': text}));
+  Future<void> answerFeedback(String id, String text) => _try(() => api.post('/v1/feedback/$id/reply', {'text': text})); // 1.7.4
   Future<void> markFeedback(String id, String status) => _try(() => api.post('/v1/admin/feedback/$id', {'status': status}));
   Future<void> deleteFeedback(String id) => _try(() => api.delete('/v1/admin/feedback/$id'));
   Future<Uint8List> feedbackShot(String id) async => (await _try(() => api.bytes('/v1/admin/feedback/$id/image')))!;

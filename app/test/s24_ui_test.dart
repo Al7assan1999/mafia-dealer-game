@@ -1,6 +1,8 @@
 // [S24] 1.7.0 on the screens: the points board (rating first, the win rate beside it, tiers, this season or all time,
 // Friends or Everyone, each mode; "N more games to be ranked"; the best player of each role), a profile's rating and its
 // best role (or "not enough games yet"), "+18 · Gold 1,214" on an online end screen, and the MVP's §9 reasons (EN/AR).
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:mafia_dealer/features/room/rank_change.dart';
@@ -31,7 +33,7 @@ void main() {
     await tapKey(t, 'stats');
     await frames(t);
     expect(t.widget<Text>(find.byKey(const Key('rate_a'))).data, '1370');
-    expect(t.widget<Text>(find.byKey(const Key('tier_a'))).data, 'Gold');
+    expect(find.descendant(of: find.byKey(const Key('tier_a')), matching: find.text('Gold')), findsOneWidget);
     expect(find.text('63% · 57 games'), findsOneWidget, reason: 'the win rate, second');
     expect(t.widget<Text>(find.byKey(const Key('myToGo'))).data, '7 more games to be ranked');
     expect(find.byKey(const Key('best_godfather')), findsOneWidget);
@@ -86,7 +88,9 @@ void main() {
           home: Scaffold(body: RankChange(account: app.account, prefs: app.prefs, gameId: 'g1'))));
       await frames(t);
       final f = find.byKey(const Key('rankChange'));
-      return f.evaluate().isEmpty ? null : t.widget<Text>(f).data;
+      if (f.evaluate().isEmpty) return null;
+      expect(find.descendant(of: f, matching: find.byType(Icon)), findsOneWidget, reason: '[Quin Q10] the tier icon');
+      return t.widget<Text>(f).textSpan!.toPlainText().replaceAll('\uFFFC', ''); // the icon is a placeholder in the text
     }
     s.rankGameAnswer = {'change': 18, 'result': 'win', 'mvp': 0, 'mode': 'classic', 'season': '2027-01', 'rating': 1214, 'tier': 'gold', 'placement': false};
     expect(await line(), '+18 · Gold 1214');
@@ -105,5 +109,30 @@ void main() {
     expect(mvpLine(en, {'name': 'Sara', 'seat': 0, 'why': 'points', 'n': 6, 'parts': [{'k': 'alive', 'n': 1, 'pts': 3}], 'parts2': [{'k': 'framed', 'n': 1, 'pts': 6}]}),
         'Player of the game: Sara · framed 1 player who was voted out (+6)', reason: 'parts2 first (parts is for 1.6.x phones)');
     expect([tierName(en, 'bronze'), tierName(en, 'master'), tierName(ar, 'gold')], ['Bronze', 'Master', 'ذهبي']);
+  });
+
+  testWidgets('1.7.4: the rank ladder: every tier highest first with its points and icon, mine marked (Alhassan)', (t) async {
+    final s = FakeServer()..ranksAnswer = {'mode': '*', 'season': '2027-01', 'rows': [rk('a', 'Farouq', 1370, 'gold', 57, 36)],
+        'me': {'rating': 1250, 'tier': 'gold', 'games': 30, 'wins': 18, 'toGo': 0}}
+      ..rankRolesAnswer = {'roles': {}};
+    await signedIn(t, s);
+    await tapKey(t, 'stats');
+    await frames(t);
+    expect(find.descendant(of: find.byKey(const Key('tier_a')), matching: find.byIcon(tierIcon('gold'))), findsOneWidget, reason: 'each tier has its icon');
+    await tapKey(t, 'ladder');
+    await frames(t);
+    final ys = [for (final k in ['master', 'platinum', 'gold', 'silver', 'bronze']) t.getTopLeft(find.byKey(Key('ladder_$k'))).dy];
+    expect([...ys]..sort(), ys, reason: 'the highest first');
+    expect(find.descendant(of: find.byKey(const Key('ladder_master')), matching: find.text('1600+ points')), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const Key('ladder_gold')), matching: find.text('1200–1399 points')), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const Key('ladder_bronze')), matching: find.text('below 1000 points')), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const Key('ladder_gold')), matching: find.text('You')), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const Key('ladder_silver')), matching: find.text('You')), findsNothing);
+  });
+
+  test('the ladder matches TIERS in the engine', () {
+    final ts = File('../packages/engine/src/rating.ts').readAsStringSync();
+    final tiers = RegExp(r"tier: '(\w+)', from: (-Infinity|\d+)").allMatches(ts).map((m) => (m[1]!, m[2] == '-Infinity' ? 0 : int.parse(m[2]!))).toList();
+    expect(tiers.reversed.toList(), tierLadder);
   });
 }

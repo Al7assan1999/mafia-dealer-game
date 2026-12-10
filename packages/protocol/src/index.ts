@@ -83,6 +83,6 @@ export const FeedbackIn = z.object({
   info: z.object({ app: z.string().max(20), build: z.number().int().min(0).max(10_000_000), lang: z.string().max(8), os: z.string().max(40) }).strict(),
 }).strict();
 export const FeedbackAction = z.object({ status: z.enum(['read', 'done']) }).strict();
-/** 1.7.2: the admin's reply to one suggestion or problem (a second reply replaces the first). */
+/** The admin's reply to one suggestion or problem (1.7.2), and since 1.7.4 the player's answer: one message of its thread. */
 export const FeedbackReply = z.object({ text: z.string().trim().min(1).max(500) }).strict();
 

@@ -1,6 +1,16 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+
+import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:mafia_dealer/core/audio.dart';
+import 'package:mafia_dealer/core/feedback.dart' show toastErr;
 import 'package:mafia_dealer/core/ui.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:record/record.dart';
 import 'package:mafia_dealer/features/safety/safety.dart';
 import 'package:mafia_dealer/state/account.dart';
 import 'package:mafia_dealer/state/room_conn.dart';
@@ -8,11 +18,15 @@ import 'package:mafia_dealer/l10n/app_localizations.dart';
 
 // The room chat: Everyone and 1:1 conversations, sending with "sending / not sent · retry", replies (swipe or long press),
 // the old app's 30 reactions (quick six first), edits for 15 minutes, @mentions, and block / report from a message.
+// 1.7.4: voice messages (WhatsApp / Telegram): the mic in place of Send while the box is empty; tap to record (up to a
+// minute), then send or bin it; a voice message plays with a tap (its clip fetched from the room the first time).
 
 /// The old app's reactions: the quick six (👍 ❤️ 😂 😮 🔪 suspicious, 🤫 lying), then the rest (🐀 = snitch).
 const reactions = ['👍', '❤️', '😂', '😮', '🔪', '🤫', '😡', '🤬', '😢', '😭', '💔', '🤨', '🙏', '🔥', '💀', '🤔', '🙄', '😱', '🤡', '👀',
   '👏', '😈', '🥲', '😴', '🤝', '💯', '🎯', '🐀', '🕵️', '🩸'];
 const editWindowMs = 15 * 60 * 1000;
+/// m:ss
+String clock(int ms) => '${ms ~/ 60000}:${'${(ms ~/ 1000) % 60}'.padLeft(2, '0')}';
 
 class ChatScreen extends StatefulWidget {
   const ChatScreen({super.key, required this.conn, required this.account, required this.out, this.safety = true});
@@ -20,6 +34,8 @@ class ChatScreen extends StatefulWidget {
   final RoomConn conn;
   final Account account;
   final bool out; // I'm out of the running game: Everyone reaches only out players
+  /// Tests: what a recording gives (there's no microphone in a widget test).
+  static Uint8List? testClip;
   @override
   State<ChatScreen> createState() => _ChatState();
 }
@@ -30,6 +46,16 @@ class _ChatState extends State<ChatScreen> {
   final text = TextEditingController();
   Map<String, Object?>? replyTo, editing;
   final mentions = <int>{};
+  // 1.7.4: recording and playing (one voice message at a time)
+  AudioRecorder? _rec;
+  int? _recMs; // how long it has recorded: the stopwatch on a phone ([Quin Q9] ticks can be late), the ticks in tests
+  final _recSw = Stopwatch();
+  int? _recTo, _recReply; // [Quin Q3, N3] who it goes to and what it answers: fixed when recording starts
+  bool _starting = false, _stopping = false; // [Quin Q4, N4] a tap while the mic is still opening or closing does nothing
+  Timer? _recTick;
+  AudioPlayer? _player;
+  int? _playing, _playMs;
+  double _played = 0;
 
   @override
   void initState() {
@@ -42,7 +68,78 @@ class _ChatState extends State<ChatScreen> {
     final conn = c;
     Future.microtask(() => conn.openConversation(null)); // after this screen is gone (the room may be closing too)
     text.dispose();
+    _recTick?.cancel();
+    _rec?.dispose();
+    _player?.dispose();
     super.dispose();
+  }
+
+  Future<void> _startRec() async {
+    final l = L.of(context);
+    if (_starting || _stopping || _recMs != null) return;
+    _starting = true;
+    try { await _openMic(l); } finally { _starting = false; }
+  }
+
+  Future<void> _openMic(L l) async {
+    if (ChatScreen.testClip == null) {
+      try {
+        final r = _rec ??= AudioRecorder();
+        if (!await r.hasPermission()) { if (mounted) toastErr(context, l.micDenied); return; }
+        await _player?.stop();
+        await r.start(const RecordConfig(encoder: AudioEncoder.aacLc, bitRate: 24000, sampleRate: 16000, numChannels: 1),
+            path: '${(await getTemporaryDirectory()).path}/voice_${DateTime.now().microsecondsSinceEpoch}.m4a'); // [Quin Q5] one file each
+      } catch (_) { if (mounted) toastErr(context, l.micFailed); return; }
+    }
+    if (!mounted) return;
+    HapticFeedback.selectionClick();
+    setState(() { _recMs = 0; _recTo = to; _recReply = replyTo?['id'] as int?; _playing = null; });
+    _recSw..reset()..start();
+    _recTick?.cancel();
+    _recTick = Timer.periodic(const Duration(milliseconds: 100), (_) {
+      if (!mounted || _recMs == null) return;
+      setState(() => _recMs = max(_recMs! + 100, _recSw.elapsedMilliseconds));
+      if (_recMs! >= voiceMs) _stopRec(send: true); // a minute at most: it goes
+    });
+  }
+
+  /// Stops recording: sends the clip, or bins it ([send] false, or under half a second: a tap by mistake).
+  Future<void> _stopRec({required bool send}) async {
+    final ms = _recMs == null ? null : min(max(_recMs!, _recSw.elapsedMilliseconds), voiceMs), dest = _recTo;
+    if (ms == null || dest == null) return;
+    _recTick?.cancel();
+    _recSw.stop();
+    setState(() => _recMs = null);
+    Uint8List? bytes = ChatScreen.testClip;
+    if (bytes == null) {
+      _stopping = true;
+      try {
+        if (!send) { await _rec?.cancel(); return; }
+        final path = await _rec?.stop();
+        if (path != null) { final f = File(path); bytes = await f.readAsBytes(); f.delete().ignore(); }
+      } catch (_) { bytes = null; } finally { _stopping = false; }
+    }
+    if (!send || ms < 500 || !mounted) return;
+    // [Quin Q5, N2] never silent: what the room would refuse is said here (an encoder far above the bitrate asked for)
+    if (bytes == null || bytes.isEmpty || bytes.length > voiceBytes || !clipOk(base64Encode(bytes), ms)) return toastErr(context, L.of(context).micFailed);
+    c.sendVoice(dest, bytes, ms, reply: _recReply);
+    if (replyTo?['id'] == _recReply) setState(() => replyTo = null);
+  }
+
+  /// Plays a voice message (a second tap stops it).
+  Future<void> _play(Map<String, Object?> m) async {
+    final id = m['id'] as int, l = L.of(context);
+    await _player?.stop();
+    if (_playing == id) return setState(() { _playing = null; _played = 0; });
+    setState(() { _playing = id; _playMs = m['voice'] as int; _played = 0; });
+    final b = await c.voiceOf(id);
+    if (!mounted || _playing != id) return;
+    if (b == null) { setState(() => _playing = null); return toastErr(context, l.voiceGone); }
+    if (Audio.silent) return; // tests
+    final p = _player ??= AudioPlayer()
+      ..onPositionChanged.listen((d) { if (mounted && _playing != null) setState(() => _played = (d.inMilliseconds / (_playMs ?? 1)).clamp(0.0, 1.0)); })
+      ..onPlayerComplete.listen((_) { if (mounted) setState(() { _playing = null; _played = 0; }); });
+    try { await p.play(BytesSource(b, mimeType: 'audio/mp4')); } catch (_) { if (mounted) setState(() => _playing = null); }
   }
 
   Map<String, Object?>? memberByCn(int cn) => c.members.where((m) => m['cn'] == cn).firstOrNull;
@@ -62,16 +159,21 @@ class _ChatState extends State<ChatScreen> {
 
   void _menu(Map<String, Object?> m) {
     final l = L.of(context), mine = m['from'] == c.myCn, sender = memberByCn(m['from'] as int);
-    final canEdit = mine && c.serverNow - (m['at'] as int) < editWindowMs;
+    final gone = m['deleted'] == true; // [Quin Q1] someone else's deleted message: only Report and Block
+    final canEdit = mine && !gone && m['voice'] == null && c.serverNow - (m['at'] as int) < editWindowMs;
     showModalBottomSheet(context: context, backgroundColor: C.card, builder: (ctx) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
-      Padding(padding: const EdgeInsets.all(12), child: Wrap(spacing: 4, runSpacing: 4, alignment: WrapAlignment.center, children: [
+      if (!gone) Padding(padding: const EdgeInsets.all(12), child: Wrap(spacing: 4, runSpacing: 4, alignment: WrapAlignment.center, children: [
         for (var i = 0; i < reactions.length; i++)
           InkWell(key: Key('rx_$i'), onTap: () { Navigator.pop(ctx); c.send({'t': 'react', 'id': m['id'], 'rx': i}); },
               child: Padding(padding: const EdgeInsets.all(6), child: Text(reactions[i], style: const TextStyle(fontSize: 24)))),
       ])),
-      ListTile(key: const Key('menuReply'), leading: const Icon(Icons.reply), title: Text(l.replyTo), onTap: () { Navigator.pop(ctx); setState(() => replyTo = m); }),
+      if (!gone) ListTile(key: const Key('menuReply'), leading: const Icon(Icons.reply), title: Text(l.replyTo), onTap: () { Navigator.pop(ctx); setState(() => replyTo = m); }),
       if (canEdit) ListTile(key: const Key('menuEdit'), leading: const Icon(Icons.edit_outlined), title: Text(l.editMsg),
           onTap: () { Navigator.pop(ctx); setState(() { editing = m; replyTo = null; text.text = m['text'] as String; }); }),
+      if (mine && !gone && c.chat2) ListTile(key: const Key('menuDelete'), leading: Icon(Icons.delete_outline, color: C.red2), title: Text(l.deleteMsg), onTap: () async {
+        Navigator.pop(ctx);
+        if (await ask(context, l.deleteMsgQ, l.deleteMsgD, l.deleteMsg)) c.send({'t': 'del', 'id': m['id']});
+      }),
       if (!mine && sender != null && widget.safety) ...[
         ListTile(key: const Key('menuReport'), leading: Icon(Icons.flag_outlined, color: C.red2), title: Text(l.report), onTap: () {
           Navigator.pop(ctx);
@@ -144,11 +246,21 @@ class _ChatState extends State<ChatScreen> {
                     child: Row(children: [
                       Icon(editing != null ? Icons.edit_outlined : Icons.reply, size: 16, color: C.mute),
                       const SizedBox(width: 6),
-                      Expanded(child: Text(editing != null ? l.editMsg : '${nameOf(replyTo!['from'] as int)}: ${replyTo!['text']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: C.mute, fontSize: 13))),
+                      Expanded(child: Text(editing != null ? l.editMsg : '${nameOf(replyTo!['from'] as int)}: ${_snip(replyTo!)}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: C.mute, fontSize: 13))),
                       IconButton(key: const Key('replyClose'), visualDensity: VisualDensity.compact, icon: const Icon(Icons.close, size: 16),
                           onPressed: () => setState(() { replyTo = null; if (editing != null) { editing = null; text.clear(); } })),
                     ])),
-                TextField(key: const Key('chatText'), controller: text, maxLength: 200, minLines: 1, maxLines: 4,
+                if (_recMs case final ms?) Container(key: const Key('recording'), height: 48, padding: const EdgeInsetsDirectional.only(start: 12),
+                    decoration: BoxDecoration(color: C.card2, borderRadius: BorderRadius.circular(C.p.radius)),
+                    child: Row(children: [
+                      Icon(Icons.fiber_manual_record, color: C.red2, size: 14),
+                      const SizedBox(width: 8),
+                      Text(clock(ms), key: const Key('recTime'), textDirection: TextDirection.ltr, style: const TextStyle(fontFeatures: [FontFeature.tabularFigures()])),
+                      const SizedBox(width: 8),
+                      Expanded(child: Text(l.recording, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: C.mute, fontSize: 13))),
+                      IconButton(key: const Key('voiceCancel'), tooltip: l.voiceBin, icon: Icon(Icons.delete_outline, color: C.mute), onPressed: () => _stopRec(send: false)),
+                    ]))
+                else TextField(key: const Key('chatText'), controller: text, maxLength: 200, minLines: 1, maxLines: 4,
                     textInputAction: TextInputAction.send, onSubmitted: (_) => _send(),
                     // [S13-3 / #5] no counter line under the box (it pushed Send off centre); it shows only near the limit
                     buildCounter: (_, {required currentLength, required isFocused, maxLength}) => currentLength > 150
@@ -156,8 +268,13 @@ class _ChatState extends State<ChatScreen> {
                     decoration: InputDecoration(hintText: l.typeMsg)),
               ])),
               const SizedBox(width: 4),
-              ListenableBuilder(listenable: text, builder: (context, _) => SizedBox(height: 48, child: IconButton(key: const Key('chatSend'), tooltip: editing != null ? l.save : l.send, // S12-6: dimmed while empty; [S15] a label for TalkBack
-                  icon: Icon(editing != null ? Icons.check : Icons.send, color: text.text.trim().isEmpty ? C.dim : C.red2), onPressed: text.text.trim().isEmpty ? null : _send))),
+              ListenableBuilder(listenable: text, builder: (context, _) => SizedBox(height: 48, child: _recMs != null
+                  ? IconButton(key: const Key('voiceSend'), tooltip: l.send, icon: Icon(Icons.send, color: C.red2), onPressed: () => _stopRec(send: true))
+                  // 1.7.4: an empty box offers the mic (WhatsApp); [S15] a label for TalkBack
+                  : text.text.trim().isEmpty && editing == null && c.chat2
+                      ? IconButton(key: const Key('chatMic'), tooltip: l.voiceRecord, icon: Icon(Icons.mic_none, color: C.red2), onPressed: _startRec)
+                      : IconButton(key: const Key('chatSend'), tooltip: editing != null ? l.save : l.send, // S12-6: dimmed while empty
+                          icon: Icon(editing != null ? Icons.check : Icons.send, color: text.text.trim().isEmpty ? C.dim : C.red2), onPressed: text.text.trim().isEmpty ? null : _send))),
             ]))),
           ]),
         );
@@ -173,10 +290,28 @@ class _ChatState extends State<ChatScreen> {
     ));
   }
 
-  /// 1.7.2: a reaction says who made it: "😂 Sami, you"; from four people on, the first two and the rest counted
-  String _reactors(L l, String emoji, List<int> cns) {
-    final names = [for (final cn in cns) if (cn != c.myCn) nameOf(cn), if (cns.contains(c.myCn)) l.you]; // me last
-    return '$emoji ${names.length > 3 ? '${names.take(2).join(', ')} +${names.length - 2}' : names.join(', ')}';
+  String _snip(Map<String, Object?> m) => m['deleted'] == true ? L.of(context).msgDeleted : m['voice'] is int ? '🎤 ${clock(m['voice'] as int)}' : '${m['text']}';
+
+  /// A reaction pill shows the emoji and how many; a tap lists who reacted with what (one reaction per player, me first).
+  void _whoReacted(L l, List<MapEntry<Object?, Object?>> rx) {
+    final rows = [for (final e in rx) for (final cn in (e.value as List).cast<int>()) (cn: cn, emoji: reactions[int.parse('${e.key}')])]
+      ..sort((a, b) => a.cn == c.myCn ? -1 : b.cn == c.myCn ? 1 : 0);
+    showModalBottomSheet(context: context, backgroundColor: C.card, builder: (ctx) => SafeArea(child: ListView(key: const Key('whoReacted'), shrinkWrap: true, children: [
+      for (final r in rows) ListTile(dense: true, title: Text(r.cn == c.myCn ? l.you : nameOf(r.cn)), trailing: Text(r.emoji, style: const TextStyle(fontSize: 22))),
+    ])));
+  }
+
+  /// A voice message: play / stop, how far it has played, and its length.
+  Widget _voice(Map<String, Object?> m, {String? cid, required Color color}) {
+    final on = cid == null && _playing == m['id'];
+    return SizedBox(width: 200, child: Row(children: [
+      IconButton(key: Key('play_${m['id'] ?? cid}'), visualDensity: VisualDensity.compact, padding: EdgeInsets.zero, tooltip: L.of(context).voicePlay,
+          icon: Icon(on ? Icons.stop_circle_outlined : Icons.play_circle_outline, color: color, size: 32), onPressed: cid == null && _recMs == null ? () => _play(m) : null), // [Quin Q14] not into the mic
+      const SizedBox(width: 6),
+      Expanded(child: LinearProgressIndicator(value: on ? _played : 0, minHeight: 3, color: color, backgroundColor: color.withValues(alpha: .3))),
+      const SizedBox(width: 8),
+      Text(clock(m['voice'] as int), textDirection: TextDirection.ltr, style: TextStyle(color: color, fontSize: 12)),
+    ]));
   }
 
   Widget _bubble(L l, Map<String, Object?> m, {String? cid}) {
@@ -193,27 +328,30 @@ class _ChatState extends State<ChatScreen> {
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
         if (!mine) Text(nameOf(m['from'] as int).toUpperCase(), style: head.copyWith(fontSize: 12, color: C.red, letterSpacing: 1)),
         if (reply != null) Container(margin: const EdgeInsets.only(bottom: 4), padding: const EdgeInsets.all(6), color: Colors.black12,
-            child: Text('${nameOf(reply['from'] as int)}: ${reply['text']}', maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: mine ? C.priText : C.altText))),
-        Text(m['text'] as String, textDirection: dirOf(m['text'] as String), style: TextStyle(color: mine ? C.priText : C.altText, fontSize: 15)),
+            child: Text('${nameOf(reply['from'] as int)}: ${_snip(reply)}', maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: mine ? C.priText : C.altText))),
+        if (m['deleted'] == true) Text(l.msgDeleted, key: Key('deleted_${m['id']}'), style: TextStyle(color: (mine ? C.priText : C.altText).withValues(alpha: .7), fontSize: 14, fontStyle: FontStyle.italic))
+        else if (m['voice'] is int) _voice(m, cid: cid, color: mine ? C.priText : C.altText)
+        else Text(m['text'] as String, textDirection: dirOf(m['text'] as String), style: TextStyle(color: mine ? C.priText : C.altText, fontSize: 15)),
         if (m['edited'] == true || cid != null)
           Text(cid == null ? l.edited : failed ? l.notSent : l.sending, key: cid == null ? null : Key('state_$cid'),
               style: TextStyle(fontSize: 11, color: failed ? const Color(0xFFFFD0C8) : (mine ? C.priText : C.altText).withValues(alpha: .7))),
-        if (rx.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Wrap(spacing: 4, children: [
-          for (final e in rx) Text(_reactors(l, reactions[int.parse('${e.key}')], (e.value as List).cast<int>()), style: TextStyle(fontSize: 12, color: mine ? C.priText : C.altText)),
-        ])),
+        if (rx.isNotEmpty) GestureDetector(key: Key('rxOf_${m['id']}'), behavior: HitTestBehavior.opaque, onTap: () => _whoReacted(l, rx), child: Padding(padding: const EdgeInsets.only(top: 4), child: Wrap(spacing: 4, runSpacing: 4, children: [
+          for (final e in rx) Container(padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+              decoration: BoxDecoration(color: Colors.black26, borderRadius: BorderRadius.circular(10),
+                  border: (e.value as List).contains(c.myCn) ? Border.all(color: mine ? C.priText : C.red2) : null),
+              child: Text('${reactions[int.parse('${e.key}')]} ${(e.value as List).length}', style: TextStyle(fontSize: 12, color: mine ? C.priText : C.altText))),
+        ]))),
       ]),
     );
-    final w = GestureDetector(
-      key: Key('msg_${m['id'] ?? cid}'),
-      onLongPress: cid == null ? () => _menu(m) : null,
-      onTap: failed ? () => c.retryChat(cid) : cid == null ? () => _menu(m) : null, // S12-6: a tap opens the menu (Telegram)
-      child: bubble,
-    );
-    // [N3] swipe anywhere on the message's line, either direction, to reply; [R5] the message follows the finger (Telegram)
+    final gone = m['deleted'] == true, menu = cid == null && !(gone && (mine || !widget.safety)) ? () => _menu(m) : null;
+    // [N3] swipe anywhere on the message's line, either direction, to reply; [R5] the message follows the finger (Telegram).
+    // 1.7.4 (Alhassan): a tap or a long press anywhere on the line opens the menu too, not only on the bubble
     return SwipeReply(
       key: Key('row_${m['id'] ?? cid}'),
-      onReply: cid == null ? () => setState(() => replyTo = m) : null,
-      child: Align(alignment: mine ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart, child: w),
+      onReply: menu == null || gone ? null : () => setState(() => replyTo = m),
+      onTap: failed ? () => c.retryChat(cid) : menu, // S12-6: a tap opens the menu (Telegram)
+      onLongPress: menu,
+      child: Align(alignment: mine ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart, child: KeyedSubtree(key: Key('msg_${m['id'] ?? cid}'), child: bubble)),
     );
   }
 }
@@ -221,9 +359,10 @@ class _ChatState extends State<ChatScreen> {
 /// [R5] A message line that slides with a horizontal drag (at most [max] px), a reply arrow fading in behind it; past
 /// [at] px it ticks, and letting go there replies. It springs back either way.
 class SwipeReply extends StatefulWidget {
-  const SwipeReply({super.key, required this.child, this.onReply});
+  const SwipeReply({super.key, required this.child, this.onReply, this.onTap, this.onLongPress});
   final Widget child;
   final VoidCallback? onReply; // null: not swipeable (a message still sending)
+  final VoidCallback? onTap, onLongPress; // anywhere on the line
   static const at = 56.0, max = 72.0;
   @override
   State<SwipeReply> createState() => _SwipeReplyState();
@@ -243,6 +382,8 @@ class _SwipeReplyState extends State<SwipeReply> {
     final p = (dx.abs() / SwipeReply.at).clamp(0.0, 1.0);
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
+      onTap: widget.onTap,
+      onLongPress: widget.onLongPress,
       onHorizontalDragStart: widget.onReply == null ? null : (_) => setState(() => dragging = true),
       onHorizontalDragUpdate: widget.onReply == null ? null : (d) {
         final was = dx.abs() >= SwipeReply.at;

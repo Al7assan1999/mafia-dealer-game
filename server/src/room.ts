@@ -2,9 +2,9 @@
 // judge), sends each phone only its own view, keeps the room chat, and deletes everything when the room ends.
 import { DurableObject } from 'cloudflare:workers';
 import { createGame, DEFAULT_RULES, nameKey, RATING, ROOM_VOTE_T, startRecord, step, viewFor, type Action, type Counts, type GameEvent, type GameRecord, type GameState, type Mode, type Rules } from '@mafia/engine';
-import { MODES14, MODES_BUILD, NEW_MODES, ROLES13_BUILD, ROLES14_BUILD, ROLES16_BUILD, RoomIn, SUBPROTOCOL, type Avatar, type ChatMsg, type RoomInfo, type RoomOut } from '@mafia/protocol';
+import { clipOk, MODES14, MODES_BUILD, NEW_MODES, ROLES13_BUILD, ROLES14_BUILD, ROLES16_BUILD, RoomIn, SUBPROTOCOL, VOICE_KEEP, type Avatar, type ChatMsg, type RoomInfo, type RoomOut } from '@mafia/protocol';
 import { rateGame, syncRating } from './ratings.ts';
-import { canSee, edit, newChat, react, send, type ChatResult, type ChatState, type Who } from './chat.ts';
+import { canSee, del, edit, newChat, react, send, type ChatResult, type ChatState, type Who } from './chat.ts';
 import { setRoom } from './hub.ts';
 import { fcmSender } from './push.ts';
 import { refreshTitles } from './stats.ts';
@@ -311,7 +311,10 @@ export class Room extends DurableObject<Env> {
     const id = Number(req.headers.get('x-id')), reporter = st.members.find(m => m.uid === req.headers.get('x-uid'));
     const chat = (await this.ctx.storage.get<ChatState>('chat')) ?? newChat(), msg = chat.msgs.find(m => m.id === id);
     if (!msg || !reporter || !canSee(msg, reporter.cn, this.who(st))) return Response.json(null, { status: 404 });
-    return Response.json({ text: msg.text, at: msg.at, fromUid: st.members.find(m => m.cn === msg.from)?.uid ?? null });
+    // [Quin Q1] what was really said: a deleted message's text, and a voice message's clip while the room keeps it
+    const voice = (await this.ctx.storage.get<string>('v:' + id)) ?? null;
+    return Response.json({ text: msg.deleted ? chat.gone?.[id] ?? msg.text : msg.text, at: msg.at, deleted: !!msg.deleted, voice,
+      fromUid: st.members.find(m => m.cn === msg.from)?.uid ?? null });
   }
 
   /** Who blocks whom among the members (from D1; refreshed on every join and when someone blocks). */
@@ -435,7 +438,8 @@ export class Room extends DurableObject<Env> {
       if (!st.gameId) return err('server');
     }
 
-    if (inp.t === 'chat' || inp.t === 'react' || inp.t === 'edit') return this.chat(st, ws, m.cn, inp);
+    if (inp.t === 'chat' || inp.t === 'voice' || inp.t === 'react' || inp.t === 'edit' || inp.t === 'del') return this.chat(st, ws, m.cn, inp);
+    if (inp.t === 'voiceGet') return this.voiceGet(st, ws, m, inp.id);
     // a phone resending its night choice, vote or "ready" after a drop: already applied, nothing to do
     const key = inp.t === 'night' || inp.t === 'vote' || inp.t === 'ready' || inp.t === 'hunt' ? JSON.stringify(inp) : null;
     if (key && st.lastIn[uid] === key) return;
@@ -548,21 +552,38 @@ export class Room extends DurableObject<Env> {
     await this.commit(st, before);
   }
 
-  private async chat(st: RoomState, ws: WebSocket, me: number, inp: Extract<RoomIn, { t: 'chat' | 'react' | 'edit' }>) {
+  private async chat(st: RoomState, ws: WebSocket, me: number, inp: Extract<RoomIn, { t: 'chat' | 'voice' | 'react' | 'edit' | 'del' }>) {
     const chat = (await this.ctx.storage.get<ChatState>('chat')) ?? newChat(), w = this.who(st), now = Date.now();
     let r: ChatResult;
     if (inp.t === 'chat') r = send(chat, w, me, inp, now);
+    else if (inp.t === 'voice') r = clipOk(inp.data, inp.ms) ? send(chat, w, me, { to: inp.to, text: '🎤', reply: inp.reply, voice: inp.ms }, now) : { ok: false, error: 'bad_request' };
     else if (inp.t === 'react') r = react(chat, w, me, inp.id, inp.rx, now);
+    else if (inp.t === 'del') r = del(chat, me, inp.id);
     else r = edit(chat, me, inp.id, inp.text, now);
-    if (!r.ok) { this.out(ws, { t: 'err', error: r.error, ref: inp.t === 'chat' ? inp.cid : inp.t }); return; }
-    await this.ctx.storage.put('chat', chat);
+    const cid = inp.t === 'chat' || inp.t === 'voice' ? inp.cid : undefined;
+    if (!r.ok) { this.out(ws, { t: 'err', error: r.error, ref: cid ?? inp.t }); return; }
+    // the clip under its own key: the newest VOICE_KEEP stay (deleted ones too, for a report); all go with the room
+    const old = inp.t === 'voice' ? (chat.clips = [...(chat.clips ?? []), r.msg.id]).splice(0, Math.max(0, chat.clips.length - VOICE_KEEP)) : [];
+    await this.ctx.storage.put({ chat, ...(inp.t === 'voice' ? { ['v:' + r.msg.id]: inp.data } : {}) });
+    if (old.length) await this.ctx.storage.delete(old.map(id => 'v:' + id));
     await this.save(st);
     const msg: ChatMsg = r.msg;
     for (const s of this.sockets()) {
       const m = st.members.find(x => x.uid === this.uidOf(s) && !x.left);
       if (!m || !canSee(msg, m.cn, w) || this.hides(st, m.uid, msg.from)) continue;  // not across a block
-      this.out(s, { t: 'chat', msg, ...(s === ws && inp.t === 'chat' ? { cid: inp.cid } : {}) });
+      this.out(s, { t: 'chat', msg, ...(s === ws && cid ? { cid } : {}) });
       if (r.mentions.includes(m.cn)) this.out(s, { t: 'mention', id: msg.id, from: me });
     }
+  }
+
+  /** 1.7.4: a voice message's clip, for a member who can see the message (not across a block). 30 a 10 s each. */
+  private voiceHits = new Map<string, number[]>();
+  private async voiceGet(st: RoomState, ws: WebSocket, me: { uid: string; cn: number }, id: number) {
+    const now = Date.now(), hits = (this.voiceHits.get(me.uid) ?? []).filter(t => now - t < 10e3);
+    this.voiceHits.set(me.uid, [...hits, now]);
+    if (hits.length >= 30) return this.out(ws, { t: 'err', error: 'slow_down', ref: 'voice:' + id });  // [Quin Q2] before any read
+    const chat = (await this.ctx.storage.get<ChatState>('chat')) ?? newChat(), msg = chat.msgs.find(x => x.id === id);
+    const data = msg?.voice && canSee(msg, me.cn, this.who(st)) && !this.hides(st, me.uid, msg.from) ? await this.ctx.storage.get<string>('v:' + id) : undefined;
+    this.out(ws, data ? { t: 'voiceData', id, data } : { t: 'err', error: 'not_found', ref: 'voice:' + id });
   }
 }

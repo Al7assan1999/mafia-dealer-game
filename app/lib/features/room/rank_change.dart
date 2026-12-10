@@ -44,7 +44,11 @@ class _RankChangeState extends State<RankChange> {
     if (r == null) return const SizedBox.shrink();
     final c = r['change'] as int, tier = tierName(l, r['tier'] as String);
     final t = [l.rkChange(c > 0 ? '+$c' : '$c', tier, r['rating'] as int), if (r['result'] == 'left') l.rkLeft, if (r['placement'] == true) l.rkPlacement];
-    return Padding(padding: const EdgeInsets.only(top: 6), child: Text(t.join(' · '), key: const Key('rankChange'), textAlign: TextAlign.center,
-        style: TextStyle(color: c >= 0 ? C.gold : C.red2)));
+    // [Quin Q10] the tier's icon here too
+    return Padding(padding: const EdgeInsets.only(top: 6), child: Text.rich(TextSpan(children: [
+      WidgetSpan(alignment: PlaceholderAlignment.middle, child: Padding(padding: const EdgeInsetsDirectional.only(end: 4),
+          child: Icon(tierIcon(r['tier'] as String), size: 16, color: tierColor(r['tier'] as String)))),
+      TextSpan(text: t.join(' · ')),
+    ]), key: const Key('rankChange'), textAlign: TextAlign.center, style: TextStyle(color: c >= 0 ? C.gold : C.red2)));
   }
 }

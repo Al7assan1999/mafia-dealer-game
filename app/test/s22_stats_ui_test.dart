@@ -92,7 +92,7 @@ void main() {
     await t.scrollUntilVisible(find.byKey(const Key('stats')), 200, scrollable: find.byType(Scrollable).first);
     await tapKey(t, 'stats');
     await frames(t);
-    expect(t.widget<Text>(find.byKey(const Key('tier_1'))).data, 'ذهبي');
+    expect(find.descendant(of: find.byKey(const Key('tier_1')), matching: find.text('ذهبي')), findsOneWidget);
     expect(t.widget<Text>(find.byKey(const Key('myToGo'))).data, contains('لتدخل الترتيب'));
     await t.tap(find.byType(BackButton));
     await frames(t);

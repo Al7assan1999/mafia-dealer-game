@@ -184,7 +184,8 @@ void main() {
     await frames(t);
     await tapKey(t, 'chat');
     await frames(t);
-    expect(t.widget<IconButton>(find.byKey(const Key('chatSend'))).onPressed, isNull);
+    expect(find.byKey(const Key('chatSend')), findsNothing, reason: '1.7.4: an empty box offers the mic instead');
+    expect(find.byKey(const Key('chatMic')), findsOneWidget);
     await t.enterText(find.byKey(const Key('chatText')), 'hi');
     await frames(t, 2);
     expect(t.widget<IconButton>(find.byKey(const Key('chatSend'))).onPressed, isNotNull);

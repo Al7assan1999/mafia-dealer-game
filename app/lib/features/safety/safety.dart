@@ -1,5 +1,7 @@
+import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:mafia_dealer/core/audio.dart';
 import 'package:mafia_dealer/core/feedback.dart';
 import 'package:mafia_dealer/core/ui.dart';
 import 'package:mafia_dealer/features/account/avatar.dart';
@@ -134,6 +136,9 @@ class ReportsScreen extends StatefulWidget {
 }
 
 class _ReportsState extends State<ReportsScreen> {
+  AudioPlayer? _player; // a reported voice message
+  @override
+  void dispose() { _player?.dispose(); super.dispose(); }
   List<Map<String, Object?>>? list;
   @override
   void initState() { super.initState(); _load(); }
@@ -154,6 +159,15 @@ class _ReportsState extends State<ReportsScreen> {
                   Text('${reason(r['reason'])} · ${l.reportedBy((r['reporter'] as String?) ?? '—')}', style: TextStyle(color: C.mute, fontSize: 12)),
                   if ((r['message'] as Map?)?['text'] != null) Padding(padding: const EdgeInsets.only(top: 8),
                       child: Text('“${(r['message'] as Map)['text']}”', style: const TextStyle(fontStyle: FontStyle.italic))),
+                  // 1.7.4 [Quin Q1]: a message they deleted afterwards, and a voice message to listen to
+                  if ((r['message'] as Map?)?['deleted'] == true) Text(l.reportDeleted, key: Key('repDeleted_${r['id']}'), style: TextStyle(color: C.gold, fontSize: 12)),
+                  if ((r['message'] as Map?)?['voice'] == true) TextButton.icon(key: Key('repVoice_${r['id']}'), icon: Icon(Icons.play_circle_outline, color: C.text),
+                      label: Text(l.voicePlay, style: TextStyle(color: C.text)), onPressed: () async {
+                        try {
+                          final b = await widget.account.reportVoice(r['id'] as String);
+                          if (!Audio.silent) await (_player ??= AudioPlayer()).play(BytesSource(b, mimeType: 'audio/mp4'));
+                        } catch (e) { if (context.mounted) toastErr(context, errText(l, e)); }
+                      }),
                   if ((r['note'] as String?)?.isNotEmpty == true) Padding(padding: const EdgeInsets.only(top: 6), child: Text(r['note'] as String, style: TextStyle(color: C.mute))),
                   Row(mainAxisAlignment: MainAxisAlignment.end, children: [
                     TextButton(onPressed: () async { await widget.account.moderate(r['id'] as String, 'dismiss').catchError((_) {}); _load(); }, child: Text(l.dismiss, style: TextStyle(color: C.mute))),

@@ -87,9 +87,12 @@ class _PlayerState extends State<PlayerScreen> {
     Widget cell(String label, Map<String, Object?> x, String key) => Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(label.toUpperCase(), style: capStyle.copyWith(fontSize: 11.5)),
           Text('${x['rating']}', key: Key(key), style: head.copyWith(fontSize: 22)),
-          Text(tierName(l, x['tier'] as String), style: TextStyle(color: tierColor(x['tier'] as String), fontWeight: FontWeight.w700, fontSize: 12)),
+          tierBadge(l, x['tier'] as String),
         ]));
-    return Container(
+    // 1.7.4: a tap shows every tier in order
+    // [Quin Q8] "You" marks the tier only on my own profile
+    final self = widget.playerKey == 'u:${widget.account.me?['id']}';
+    return InkWell(onTap: () => showTierLadder(context, mine: self ? all['tier'] as String : null), child: Container(
       key: const Key('rankCard'), padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(color: C.card, border: Border.all(color: tierColor(all['tier'] as String)), borderRadius: BorderRadius.circular(C.p.radius)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -98,7 +101,7 @@ class _PlayerState extends State<PlayerScreen> {
         Text(best == null ? l.rkNoBestRole : '${l.rkBestRole}: ${rateRoleName(l, best)}', key: const Key('bestRole'),
             style: TextStyle(color: best == null ? C.dim : C.text, fontSize: 13)),
       ]),
-    );
+    ));
   }
 
   /// [R3] Who this is, live from my friends list when they're a friend (a lobby passes a bare card), and how we're related.

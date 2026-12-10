@@ -1,7 +1,7 @@
 // Google Play's user-generated-content rule: block, report, and the admin's moderation (dismiss or ban).
 import { Hono } from 'hono';
 import { BlockIn, ReportIn, ReportAction } from '@mafia/protocol';
-import { ApiErr, body, card, type AppEnv, type Env, type UserRow } from './lib.ts';
+import { allow, ApiErr, body, card, DAY, fromB64, type AppEnv, type Env, type UserRow } from './lib.ts';
 
 /** Does either of them block the other? */
 export async function blockedEither(db: D1Database, a: string, b: string) {
@@ -53,14 +53,19 @@ reportRoutes.post('/', async c => {
   if (r.userId === me.id) throw new ApiErr(400, 'self');
   const u = await db.prepare('SELECT * FROM users WHERE id = ?').bind(r.userId).first<UserRow>();
   if (!u) throw new ApiErr(404, 'not_found');
-  let message: { text: string; at: number } | null = null;
+  // 1.7.4 [Quin N1]: one report per message per reporter (a second one is already in), and 20 reports a day
+  if (r.room && r.msgId != null && await db.prepare("SELECT 1 FROM reports WHERE reporter_id = ? AND reported_id = ? AND json_extract(snapshot, '$.room') = ? AND json_extract(snapshot, '$.msgId') = ?")
+    .bind(me.id, u.id, r.room, r.msgId).first()) return c.json({ ok: true });
+  if (!(await allow(db, 'rep:' + me.id, 20, DAY, now))) throw new ApiErr(429, 'slow_down');
+  let message: { text: string; at: number; deleted?: boolean; voice?: string } | null = null;
   if (r.room && r.msgId != null) {
     const res = await c.env.ROOM.get(c.env.ROOM.idFromName(r.room)).fetch('https://room/op', { method: 'POST', headers: { 'x-op': 'msg', 'x-id': String(r.msgId), 'x-uid': me.id } });
-    const m = res.ok ? await res.json<{ text: string; at: number; fromUid: string } | null>() : null;
+    const m = res.ok ? await res.json<{ text: string; at: number; deleted?: boolean; voice?: string | null; fromUid: string } | null>() : null;
     if (!m || m.fromUid !== u.id) throw new ApiErr(404, 'not_found');
-    message = { text: m.text, at: m.at };
+    // [Quin Q1] a deleted message as it was said, and a voice message's clip (the room's copy goes with the room)
+    message = { text: m.text, at: m.at, ...(m.deleted ? { deleted: true } : {}), ...(m.voice ? { voice: m.voice } : {}) };
   }
-  const snapshot = { display: u.display, handle: u.handle, room: r.room ?? null, message };
+  const snapshot = { display: u.display, handle: u.handle, room: r.room ?? null, ...(message ? { msgId: r.msgId } : {}), message };
   await db.prepare('INSERT INTO reports (id, reporter_id, reported_id, reason, note, snapshot, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
     .bind(crypto.randomUUID(), me.id, u.id, r.reason, r.note ?? '', JSON.stringify(snapshot), now).run();
   return c.json({ ok: true });
@@ -71,10 +76,21 @@ adminRoutes.use('*', async (c, next) => { if (!isAdmin(c.env, c.var.user.id)) th
 /** The open reports, oldest first. */
 adminRoutes.get('/reports', async c => {
   const { results } = await c.env.DB.prepare(
-    `SELECT r.id, r.reason, r.note, r.snapshot, r.created_at, r.reported_id, rp.display AS reporter
+    // [Quin N1] the clips stay in the database (D1 strips them): a clip is fetched on its own, below; here only `voice: true`
+    `SELECT r.id, r.reason, r.note, json_remove(r.snapshot, '$.message.voice') AS snapshot, json_extract(r.snapshot, '$.message.voice') IS NOT NULL AS voice,
+       r.created_at, r.reported_id, rp.display AS reporter
      FROM reports r LEFT JOIN users rp ON rp.id = r.reporter_id WHERE r.status = 'open' ORDER BY r.created_at LIMIT 200`)
-    .all<{ id: string; reason: string; note: string; snapshot: string; created_at: number; reported_id: string | null; reporter: string | null }>();
-  return c.json({ reports: results.map(x => ({ id: x.id, reason: x.reason, note: x.note, at: x.created_at, reportedId: x.reported_id, reporter: x.reporter, ...JSON.parse(x.snapshot) })) });
+    .all<{ id: string; reason: string; note: string; snapshot: string; voice: number; created_at: number; reported_id: string | null; reporter: string | null }>();
+  const withVoice = (s: { message?: object | null }, v: number) => (v && s.message ? { ...s, message: { ...s.message, voice: true } } : s);
+  return c.json({ reports: results.map(x => ({ id: x.id, reason: x.reason, note: x.note, at: x.created_at, reportedId: x.reported_id, reporter: x.reporter, ...withVoice(JSON.parse(x.snapshot), x.voice) })) });
+});
+/** 1.7.4 [Quin Q1]: a reported voice message's clip (AAC). */
+adminRoutes.get('/reports/:id/voice', async c => {
+  const r = await c.env.DB.prepare('SELECT snapshot FROM reports WHERE id = ?').bind(c.req.param('id')).first<{ snapshot: string }>();
+  const v = r ? (JSON.parse(r.snapshot) as { message?: { voice?: string } | null }).message?.voice : undefined;
+  const b = v ? fromB64(v) : null;
+  if (!b) throw new ApiErr(404, 'not_found');
+  return c.body(new Uint8Array(b), 200, { 'content-type': 'audio/mp4', 'cache-control': 'private, no-store' });
 });
 /** Dismiss a report, or ban the reported account (signed out everywhere, no new sign-ins). */
 adminRoutes.post('/reports/:id', async c => {

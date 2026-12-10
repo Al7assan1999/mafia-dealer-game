@@ -6,6 +6,17 @@ import type { Avatar } from './index.ts';
 
 export const SUBPROTOCOL = 'mafia.v1';
 export const CHAT_RX = 30, CHAT_MAX = 200, CHAT_KEEP = 50, CHAT_EDIT_MS = 15 * 60e3;
+/** 1.7.4: a voice message: up to a minute, an AAC clip (the phone asks for 24 kbit/s mono; some encoders give ~32).
+ *  [Quin Q2, Q9] its size is held to its length (5 bytes a ms + 4 KB), and a room keeps the newest VOICE_KEEP clips. */
+export const VOICE_MS = 60e3, VOICE_BYTES = 320_000, VOICE_KEEP = 60;
+/** [Quin Q2] a clip the phone could have made: an MP4 file (its "ftyp" box at bytes 4–8), no bigger than its length allows. */
+export const clipOk = (b64: string, ms: number) => Math.floor(b64.length * 3 / 4) <= ms * 5 + 4096 && String.fromCharCode(...head9(b64).slice(4, 8)) === 'ftyp';
+const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+/** The first 9 bytes of base64 (no atob here: this package runs in the Worker and in Node). */
+const head9 = (b64: string) => [0, 4, 8].flatMap(i => {
+  const n = [...b64.slice(i, i + 4).padEnd(4, 'A')].reduce((a, c) => a * 64 + Math.max(0, B64.indexOf(c)), 0);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+});
 export const EVERYONE = -1;
 /** The first app build every table needs: 1.1.0 (release run 19). An older app can't be dealt into any game
  *  (his rulings: Sprint 17 for 1.0.0, Sprint 18 for 1.1.0, which knows the Bodyguard and the new night rules). */
@@ -67,8 +78,12 @@ export const RoomIn = z.discriminatedUnion('t', [
   z.object({ t: z.literal('leave') }).strict(),
   // chat
   z.object({ t: z.literal('chat'), to: cn, text: z.string().trim().min(1).max(CHAT_MAX), reply: z.number().int().optional(), mentions: z.array(cn).max(10).optional(), cid: z.string().max(40) }).strict(),
+  // 1.7.4: a voice message (base64 AAC); the room keeps the clip and hands it out on request (voiceGet -> voiceData)
+  z.object({ t: z.literal('voice'), to: cn, ms: z.number().int().min(300).max(VOICE_MS), data: z.string().min(4).max(Math.ceil(VOICE_BYTES / 3) * 4).regex(/^[A-Za-z0-9+/]+={0,2}$/), reply: z.number().int().optional(), cid: z.string().max(40) }).strict(),
+  z.object({ t: z.literal('voiceGet'), id: z.number().int() }).strict(),
   z.object({ t: z.literal('react'), id: z.number().int(), rx: z.number().int().min(0).max(CHAT_RX - 1) }).strict(),
   z.object({ t: z.literal('edit'), id: z.number().int(), text: z.string().trim().min(1).max(CHAT_MAX) }).strict(),
+  z.object({ t: z.literal('del'), id: z.number().int() }).strict(),  // 1.7.4: delete my own message for everyone
 ]);
 export type RoomIn = z.infer<typeof RoomIn>;
 
@@ -78,7 +93,7 @@ export interface RoomInfo {
   oldAll?: boolean;  // 1.6.0 [Quin Q1]: All here deals the old deck (the setup came from a phone before 1.6.0)
   status: 'lobby' | 'game'; deal: number; gameId: string | null; valid: boolean | null;
 }
-export interface ChatMsg { id: number; from: number; to: number; text: string; at: number; reply?: number; mentions?: number[]; rx?: Record<number, number[]>; edited?: true; outOnly?: true }
+export interface ChatMsg { id: number; from: number; to: number; text: string; at: number; reply?: number; mentions?: number[]; rx?: Record<number, number[]>; edited?: true; outOnly?: true; voice?: number; deleted?: true }  // voice: a voice message's length (ms), text '🎤' for older apps; deleted: text '🚫', nothing else kept
 
 /** Everything the room sends a phone. `rev` only grows within a room: reconnect with `?rev=<the last one seen>` to get
  *  the events missed meanwhile (or `missed` when there were too many: just show the current view). */
@@ -90,6 +105,7 @@ export type RoomOut =
   | { t: 'chatAll'; msgs: ChatMsg[] }
   | { t: 'chat'; msg: ChatMsg; cid?: string }
   | { t: 'mention'; id: number; from: number }
+  | { t: 'voiceData'; id: number; data: string }  // a voice message's clip (base64), to the phone that asked; else err ref 'voice:<id>'
   | { t: 'buzz'; from: string }            // to the host: a player buzzed
   | { t: 'ping' }                          // the host pinged everyone
   | { t: 'err'; error: string; ref?: string }

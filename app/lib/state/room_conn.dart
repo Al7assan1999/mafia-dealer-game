@@ -30,6 +30,15 @@ class _IoSock implements Sock {
 typedef Connector = Future<Sock> Function(Uri url, List<String> protocols);
 Future<Sock> ioConnect(Uri url, List<String> protocols) async => _IoSock(await WebSocket.connect(url.toString(), protocols: protocols));
 
+/// 1.7.4: a voice message: a minute at most, an AAC clip; a room keeps the newest 60 (VOICE_MS / VOICE_BYTES / VOICE_KEEP
+/// and clipOk in packages/protocol/src/live.ts).
+const voiceMs = 60000, voiceBytes = 320000, voiceKeep = 60;
+/// [Quin Q2] a clip a phone could have made: an MP4 file (its "ftyp" box at bytes 4–8), no bigger than its length allows.
+bool clipOk(String b64, int ms) {
+  if (b64.length * 3 ~/ 4 > ms * 5 + 4096 || b64.length < 12) return false;
+  try { return utf8.decode(base64Decode(b64.substring(0, 12)).sublist(4, 8), allowMalformed: true) == 'ftyp'; } catch (_) { return false; }
+}
+
 /// The connection bar: nothing, red (lost, reconnecting), amber (weak; or a player's connection is lost), green (back).
 enum Link { ok, down, weak, back }
 
@@ -58,8 +67,12 @@ class RoomConn extends ChangeNotifier {
   final outbox = <String, Map<String, Object?>>{}; // my messages not confirmed yet (cid -> message + 'failed')
   final _chatTimers = <Timer>[]; // each message's "not confirmed in 10 s" timer, cancelled with the room
   final unread = <String, int>{}; // conversation ('all' or the other player's cn) -> unread count
+  final voices = <int, Uint8List>{}; // 1.7.4: voice clips sent or played here (message id -> AAC bytes)
+  final _voiceWait = <int, Completer<Uint8List?>>{};
   String? openConv; // the conversation on screen (its messages don't count as unread)
   int get myCn => (me?['cn'] as int?) ?? -99;
+  /// [Quin Q6] voice messages and deleting: online always; on Wi-Fi only when the host phone has 1.7.4 (it says so)
+  bool get chat2 => relocate == null || room?['chat2'] == true;
   int get unreadTotal => unread.values.fold(0, (a, b) => a + b);
   static String convOf(Map<String, Object?> m, int me) => m['to'] == -1 ? 'all' : '${m['from'] == me ? m['to'] : m['from']}';
   List<Map<String, Object?>> messages(String conv) =>
@@ -166,15 +179,22 @@ class RoomConn extends ChangeNotifier {
       case 'err':
         final ref = m['ref'] as String?;
         if (ref != null && outbox.containsKey(ref)) { outbox[ref]!['failed'] = true; break; } // a chat message refused (slow down)
+        if (ref != null && ref.startsWith('voice:')) { _voiceWait.remove(int.tryParse(ref.substring(6)))?.complete(null); break; } // a clip it can't have
         error = m['error'] as String?;
       case 'chatAll':
         chat..clear()..addEntries((m['msgs'] as List).map((x) { final c = Map<String, Object?>.from(x as Map); return MapEntry(c['id'] as int, c); }));
       case 'chat':
         final c = Map<String, Object?>.from(m['msg'] as Map), fresh = !chat.containsKey(c['id']);
         chat[c['id'] as int] = c;
-        if (m['cid'] != null) outbox.remove(m['cid']);
+        final sent = m['cid'] == null ? null : outbox.remove(m['cid']);
+        if (sent?['bytes'] case final Uint8List b) voices[c['id'] as int] = b; // my own clip: no fetch
         final conv = convOf(c, myCn);
         if (fresh && c['from'] != myCn && conv != openConv) unread[conv] = (unread[conv] ?? 0) + 1;
+      case 'voiceData':
+        final id = m['id'] as int, b = base64Decode(m['data'] as String);
+        voices[id] = b;
+        _voiceWait.remove(id)?.complete(b);
+        return; // nothing on screen changes until it plays
       case 'bye':
         bye = m['why'] as String?;
         _closed = true;
@@ -194,8 +214,27 @@ class RoomConn extends ChangeNotifier {
     _chatTimers.add(Timer(const Duration(seconds: 10), () { if (outbox.containsKey(cid)) { outbox[cid]!['failed'] = true; notifyListeners(); } }));
     notifyListeners();
   }
+  /// 1.7.4: sends a voice message (an AAC clip of [ms] ms); "sending" / "not sent" as a text message (20 s: it's bigger).
+  void sendVoice(int to, Uint8List bytes, int ms, {int? reply}) {
+    final cid = '${DateTime.now().microsecondsSinceEpoch}';
+    final msg = {'t': 'voice', 'to': to, 'ms': ms, 'data': base64Encode(bytes), 'cid': cid, 'reply': ?reply};
+    outbox[cid] = {...msg, 'text': '🎤', 'voice': ms, 'bytes': bytes, 'at': DateTime.now().millisecondsSinceEpoch};
+    send(msg);
+    _chatTimers.add(Timer(const Duration(seconds: 20), () { if (outbox.containsKey(cid)) { outbox[cid]!['failed'] = true; notifyListeners(); } }));
+    notifyListeners();
+  }
+
+  /// A voice message's clip: from here if it was sent or played here, else asked of the room (null: gone or not mine).
+  Future<Uint8List?> voiceOf(int id) {
+    if (voices[id] case final v?) return Future.value(v);
+    final w = _voiceWait.putIfAbsent(id, () { send({'t': 'voiceGet', 'id': id}); return Completer<Uint8List?>(); });
+    return w.future.timeout(const Duration(seconds: 15), onTimeout: () { _voiceWait.remove(id); return null; });
+  }
+
   void retryChat(String cid) {
     final m = outbox.remove(cid);
+    if (m != null && (chat[m['reply']]?['deleted'] == true || (m['reply'] != null && !chat.containsKey(m['reply'])))) m.remove('reply'); // [Quin Q13]
+    if (m != null && m['bytes'] is Uint8List) return sendVoice(m['to'] as int, m['bytes'] as Uint8List, m['voice'] as int, reply: m['reply'] as int?);
     if (m != null) sendChat(m['to'] as int, m['text'] as String, reply: m['reply'] as int?, mentions: ((m['mentions'] as List?) ?? const []).cast<int>());
   }
   void openConversation(String? conv) { if (_gone) return; openConv = conv; if (conv != null) unread.remove(conv); notifyListeners(); }

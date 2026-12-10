@@ -7,15 +7,18 @@ import { sendPush } from './push.ts';
 import { adminRoutes } from './safety.ts';
 import { allow, ApiErr, body, card, DAY, fromB64, type AppEnv, type UserRow } from './lib.ts';
 
-interface Row { id: string; user_id: string; kind: 'idea' | 'problem'; text: string; info: string; game_id: string | null; status: 'new' | 'read' | 'done'; created_at: number; updated_at: number; shot: number; reply: string | null; replied_at: number | null }
-const COLS = 'f.id, f.user_id, f.kind, f.text, f.info, f.game_id, f.status, f.created_at, f.updated_at, f.image IS NOT NULL AS shot, f.reply, f.replied_at';
-const out = (r: Row) => ({ id: r.id, kind: r.kind, text: r.text, info: JSON.parse(r.info), gameId: r.game_id, status: r.status, at: r.created_at, shot: !!r.shot, reply: r.reply, repliedAt: r.replied_at });
+/** 1.7.4: one message after the first, from the team or from the player who sent it. */
+interface Msg { by: 'team' | 'player'; text: string; at: number }
+const THREAD_MAX = 30;  // messages after the first (each ≤ 500, JSON-escaped): within the column's 40 000-character check
+interface Row { id: string; user_id: string; kind: 'idea' | 'problem'; text: string; info: string; game_id: string | null; status: 'new' | 'read' | 'done'; created_at: number; updated_at: number; shot: number; reply: string | null; replied_at: number | null; thread: string | null }
+const COLS = 'f.id, f.user_id, f.kind, f.text, f.info, f.game_id, f.status, f.created_at, f.updated_at, f.image IS NOT NULL AS shot, f.reply, f.replied_at, f.thread';
+const out = (r: Row) => ({ id: r.id, kind: r.kind, text: r.text, info: JSON.parse(r.info), gameId: r.game_id, status: r.status, at: r.created_at, shot: !!r.shot, reply: r.reply, repliedAt: r.replied_at, updated: r.updated_at, thread: JSON.parse(r.thread ?? '[]') as Msg[] });
 
 /** Can this player send now? null, or why not ('day' | 'waiting' | 'full'), checked before they type (S19-2 AC1). */
 async function blocked(db: D1Database, uid: string, now: number): Promise<'day' | 'waiting' | 'full' | null> {
   const [day, mine, all] = await db.batch([
     db.prepare("SELECT count FROM rate_limits WHERE key = ? AND window_start > ?").bind('fb:' + uid, now - DAY),
-    db.prepare("SELECT COUNT(*) AS n FROM feedback WHERE user_id = ? AND status = 'new'").bind(uid),
+    db.prepare("SELECT COUNT(*) AS n FROM feedback WHERE user_id = ? AND status = 'new' AND thread IS NULL").bind(uid),  // [Quin Q14] an answer isn't a new suggestion
     db.prepare('SELECT COUNT(*) AS n FROM feedback'),
   ]);
   if (((day.results[0] as { count?: number } | undefined)?.count ?? 0) >= FEEDBACK_LIMITS.perDay) return 'day';
@@ -52,10 +55,32 @@ feedbackRoutes.post('/', async c => {
   return c.json({ id });
 });
 
+/** [Quin Q12] one more message on the thread, in one statement (a reply and an answer at once both land), with `set`
+ *  (its own binds) changed too. A full thread, or one the message would push over the column's size, refuses it. */
+async function append(db: D1Database, id: string, m: Msg, set: string, binds: unknown[]) {
+  const j = JSON.stringify(m);
+  const r = await db.prepare(`UPDATE feedback SET thread = json_insert(COALESCE(thread, '[]'), '$[#]', json(?)), ${set}
+    WHERE id = ? AND json_array_length(COALESCE(thread, '[]')) < ${THREAD_MAX} AND length(COALESCE(thread, '[]')) + length(?) < 39000`)
+    .bind(j, ...binds, id, j).run();
+  if (!r.meta.changes) throw new ApiErr(429, 'slow_down');
+}
+/** 1.7.4: the player answers the team, on one of their own messages the team has replied to. It goes back to "new" for
+ *  the admin (even when it was done). 20 answers a day. */
+feedbackRoutes.post('/:id/reply', async c => {
+  const { text } = await body(c, FeedbackReply), db = c.env.DB, me = c.var.user, id = c.req.param('id'), now = c.var.deps.now();
+  const r = await db.prepare('SELECT thread FROM feedback WHERE id = ? AND user_id = ?').bind(id, me.id).first<{ thread: string | null }>();
+  if (!r) throw new ApiErr(404, 'not_found');
+  if (!(JSON.parse(r.thread ?? '[]') as Msg[]).some(m => m.by === 'team')) throw new ApiErr(400, 'bad_request');  // nothing to answer yet
+  if (!(await allow(db, 'fbr:' + me.id, 20, DAY, now))) throw new ApiErr(429, 'slow_down');
+  await append(db, id, { by: 'player', text, at: now }, "status = 'new', updated_at = ?", [now]);
+  return c.json({ ok: true });
+});
+
 // ---------------------------------------------------------------- the box (admin only: safety.ts checks every call)
 adminRoutes.get('/feedback', async c => {
   const db = c.env.DB;
-  const { results } = await db.prepare(`SELECT ${COLS} FROM feedback f ORDER BY f.created_at DESC LIMIT ${FEEDBACK_LIMITS.box}`).all<Row>();
+  // [Quin Q7] new first (a player's answer on an old message comes back to the top), then newest
+  const { results } = await db.prepare(`SELECT ${COLS} FROM feedback f ORDER BY f.status = 'new' DESC, f.created_at DESC LIMIT ${FEEDBACK_LIMITS.box}`).all<Row>();
   const ids = [...new Set(results.map(r => r.user_id))];
   const users = ids.length ? (await db.prepare(`SELECT * FROM users WHERE id IN (${ids.map(() => '?').join(',')})`).bind(...ids).all<UserRow>()).results : [];
   const by = new Map(users.map(u => [u.id, u]));
@@ -84,12 +109,13 @@ adminRoutes.post('/feedback/:id', async c => {
   if (status === 'done' && r.status !== 'done') await sendPush(c.env, c.var.deps, r.user_id, 'feedback_done', { code: r.kind, tag: 'feedback:' + id, data: { id } });
   return c.json({ ok: true });
 });
-/** 1.7.2: the admin's reply. It answers the message (so it counts as done, without the second push) and tells the player. */
+/** The admin's reply (1.7.2): one more message of the thread, and a push. Since 1.7.4 it no longer marks the message
+ *  done (the admin does that, and can while the conversation goes on); a new one becomes read. */
 adminRoutes.post('/feedback/:id/reply', async c => {
   const { text } = await body(c, FeedbackReply), db = c.env.DB, id = c.req.param('id'), now = c.var.deps.now();
   const r = await db.prepare('SELECT user_id, kind FROM feedback WHERE id = ?').bind(id).first<{ user_id: string; kind: 'idea' | 'problem' }>();
   if (!r) throw new ApiErr(404, 'not_found');
-  await db.prepare("UPDATE feedback SET reply = ?, replied_at = ?, status = 'done', updated_at = ? WHERE id = ?").bind(text, now, now, id).run();
+  await append(db, id, { by: 'team', text, at: now }, "reply = ?, replied_at = ?, status = CASE status WHEN 'new' THEN 'read' ELSE status END, updated_at = ?", [text, now, now]);
   await sendPush(c.env, c.var.deps, r.user_id, 'feedback_reply', { code: r.kind, tag: 'feedback:' + id, data: { id } });
   return c.json({ ok: true });
 });
@@ -99,10 +125,11 @@ adminRoutes.delete('/feedback/:id', async c => {
   if (!r.meta.changes) throw new ApiErr(404, 'not_found');
   return c.json({ ok: true });
 });
-/** Empty the box, for good: what the admin saw (?upto=<newest at>); anything that came in after stays (Quin Q12). */
+/** Empty the box, for good: what the admin saw (?upto=<the newest change seen>); anything that came in after stays (Quin Q12). */
 adminRoutes.delete('/feedback', async c => {
   const upto = Number(c.req.query('upto') ?? Number.MAX_SAFE_INTEGER);
   if (!Number.isFinite(upto)) throw new ApiErr(400, 'bad_request');
-  const r = await c.env.DB.prepare('DELETE FROM feedback WHERE created_at <= ?').bind(upto).run();
+  // [Quin Q7] by the last change: a player's answer that came in after the admin looked keeps its message
+  const r = await c.env.DB.prepare('DELETE FROM feedback WHERE updated_at <= ?').bind(upto).run();
   return c.json({ deleted: r.meta.changes });
 });

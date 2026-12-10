@@ -38,6 +38,22 @@ String _day(BuildContext context, int at) {
   return '${d.day} ${DateFormat.MMM(Localizations.localeOf(context).languageCode).format(d)} ${d.year}';
 }
 
+/// 1.7.4: the conversation after a message: the team's and the player's messages, oldest first (a 1.7.2 server's single
+/// reply when there is no thread).
+Widget feedbackThread(L l, Map<String, Object?> m, {required bool admin, Key? key}) {
+  final thread = ((m['thread'] as List?) ?? [if (m['reply'] is String) {'by': 'team', 'text': m['reply']}]).cast<Map>();
+  if (thread.isEmpty) return const SizedBox.shrink();
+  return Column(key: key, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+    for (final x in thread) Container(margin: const EdgeInsets.only(top: 6), padding: const EdgeInsets.all(8),
+        decoration: BoxDecoration(color: C.card2, border: BorderDirectional(start: BorderSide(color: x['by'] == 'team' ? C.green : C.gold, width: 3))),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(x['by'] == 'team' ? (admin ? l.fbReplyYours : l.fbReplyFrom) : (admin ? l.fbThePlayer : l.fbYouSaid),
+              style: TextStyle(color: x['by'] == 'team' ? C.green : C.gold, fontSize: 12, fontWeight: FontWeight.w700)),
+          Text(x['text'] as String, textDirection: dirOf(x['text'] as String)),
+        ])),
+  ]);
+}
+
 /// Settings → Suggestions & problems: the form, then "My messages".
 class FeedbackScreen extends StatefulWidget {
   const FeedbackScreen({super.key, required this.account, this.gameId});
@@ -105,6 +121,23 @@ class _FeedbackState extends State<FeedbackScreen> {
     }
   }
 
+  /// 1.7.4: the player answers the team on one of their messages.
+  Future<void> _answer(String id) async {
+    final l = L.of(context), box = TextEditingController();
+    final t = await showDialog<String>(context: context, builder: (c) => AlertDialog(
+          title: Text(l.fbAnswer, style: head.copyWith(fontSize: 20)),
+          content: TextField(key: const Key('answerText'), controller: box, autofocus: true, maxLength: 500, minLines: 1, maxLines: 5, decoration: InputDecoration(hintText: l.fbAnswerHint)),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c), child: Text(l.cancel, style: TextStyle(color: C.mute))),
+            TextButton(key: const Key('answerSend'), onPressed: () => Navigator.pop(c, box.text.trim()), child: Text(l.send, style: TextStyle(color: C.red2, fontWeight: FontWeight.w700))),
+          ]));
+
+    if (t == null || t.isEmpty || !mounted) return;
+    try { await widget.account.answerFeedback(id, t); if (mounted) toast(context, l.fbAnswerSent); }
+    catch (e) { if (mounted) toastErr(context, errText(l, e)); }
+    _load();
+  }
+
   @override
   Widget build(BuildContext context) {
     final l = L.of(context), why = blocked;
@@ -148,13 +181,11 @@ class _FeedbackState extends State<FeedbackScreen> {
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(m['text'] as String, maxLines: 2, overflow: TextOverflow.ellipsis),
               Text(_day(context, m['at'] as int), style: TextStyle(color: C.dim, fontSize: 12)),
-              // 1.7.2: the team's reply, in full
-              if (m['reply'] is String) Container(key: Key('reply_${m['id']}'), width: double.infinity, margin: const EdgeInsets.only(top: 6), padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(color: C.card2, border: BorderDirectional(start: BorderSide(color: C.green, width: 3))),
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(l.fbReplyFrom, style: TextStyle(color: C.green, fontSize: 12, fontWeight: FontWeight.w700)),
-                    Text(m['reply'] as String, textDirection: dirOf(m['reply'] as String)),
-                  ])),
+              // the conversation with the team, in full; once the team has written, the player can answer (1.7.4)
+              feedbackThread(l, m, admin: false, key: Key('reply_${m['id']}')),
+              if (((m['thread'] as List?) ?? const []).any((x) => (x as Map)['by'] == 'team'))
+                Align(alignment: AlignmentDirectional.centerStart, child: TextButton.icon(key: Key('answer_${m['id']}'), onPressed: () => _answer(m['id'] as String),
+                    icon: Icon(Icons.reply, size: 18, color: C.red2), label: Text(l.fbAnswer, style: TextStyle(color: C.red2)))),
             ])),
             const SizedBox(width: 8),
             Text(switch (m['status']) { 'done' => l.fbDone, 'read' => l.fbRead, _ => l.fbSent }, key: Key('mineStatus_${m['id']}'),
@@ -191,7 +222,8 @@ class _BoxState extends State<FeedbackBoxScreen> {
       appBar: AppBar(title: Text(l.fbBoxT, style: head.copyWith(fontSize: 20)), actions: [
         if (all != null && all.isNotEmpty) IconButton(key: const Key('fbEmpty'), tooltip: l.fbEmpty, icon: Icon(Icons.delete_sweep_outlined, color: C.red2), onPressed: () async {
           if (!await ask(context, l.fbEmptyQ(all.length), l.fbEmptyD, l.fbEmpty)) return;
-          try { await widget.account.emptyFeedback(all.map((x) => x['at'] as int).reduce((a, b) => a > b ? a : b)); }
+          // [Quin Q7] up to the newest change seen (an answer that comes in meanwhile keeps its message)
+          try { await widget.account.emptyFeedback(all.map((x) => (x['updated'] ?? x['at']) as int).reduce((a, b) => a > b ? a : b)); }
           catch (e) { if (context.mounted) toastErr(context, errText(l, e)); } // [Quin Q8]
           _load();
         }),
@@ -263,7 +295,8 @@ class _ItemState extends State<_Item> {
           if (!ok) return;
           if (!context.mounted) return;
           toast(context, l.fbReplySent);
-          setState(() { it['reply'] = t; it['status'] = 'done'; reply.clear(); });
+          // 1.7.4: a reply keeps it open (Mark done is still there); a new one becomes read
+          setState(() { it['thread'] = [...((it['thread'] as List?) ?? const []), {'by': 'team', 'text': t}]; if (it['status'] == 'new') it['status'] = 'read'; reply.clear(); });
         }),
         if (it['status'] != 'done') Btn(l.fbMarkDone, key: const Key('fbMarkDone'), icon: Icons.check, onTap: () async {
           if (!await _try(() => a.markFeedback(widget.id, 'done'))) return;
@@ -281,12 +314,7 @@ class _ItemState extends State<_Item> {
         Text(_day(context, it['at'] as int), style: TextStyle(color: C.dim, fontSize: 12)),
         const SizedBox(height: 10),
         SelectableText(it['text'] as String, key: const Key('fbItemText'), style: const TextStyle(fontSize: 16)), // AC5: text only
-        if (it['reply'] is String) Padding(padding: const EdgeInsets.only(top: 12), child: Container(key: const Key('fbItemReply'), width: double.infinity, padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(color: C.card2, border: BorderDirectional(start: BorderSide(color: C.green, width: 3))),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(l.fbReplyYours, style: TextStyle(color: C.green, fontSize: 12, fontWeight: FontWeight.w700)),
-              Text(it['reply'] as String, textDirection: dirOf(it['reply'] as String)),
-            ]))),
+        Padding(padding: const EdgeInsets.only(top: 6), child: feedbackThread(l, it, admin: true, key: const Key('fbItemReply'))),
         if (info != null) Padding(padding: const EdgeInsets.only(top: 10), child: Text('v${info['app']} · b${info['build']} · ${info['lang']} · ${info['os']}',
             textDirection: TextDirection.ltr, style: TextStyle(color: C.dim, fontSize: 12))),
         if (it['gameId'] is String) TextButton.icon(key: const Key('fbOpenGame'), icon: Icon(Icons.casino_outlined, color: C.gold), label: Text(l.fbOpenGame, style: TextStyle(color: C.gold)),

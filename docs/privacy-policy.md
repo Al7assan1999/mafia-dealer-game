@@ -1,6 +1,6 @@
 # Mafia Dealer: Privacy Policy
 
-*Last updated: 2 December 2026*
+*Last updated: 10 December 2026*
 
 Mafia Dealer (`com.mafiadealer.game`) is a party game app made by Alhassan Hokan. This policy explains what data
 the app uses, why, and what you can do about it. Questions: **alhassan.hokan@gmail.com**.
@@ -8,6 +8,7 @@ the app uses, why, and what you can do about it. Questions: **alhassan.hokan@gma
 ## Playing without an account
 One-phone games and Wi‑Fi / hotspot games need no account. They run on your phones and nothing about them is sent
 to our server. The app keeps its settings (language, theme, volume) and a game in progress on your phone only.
+Chat and voice messages in a Wi‑Fi game go through the host's phone only, and are gone when the room closes.
 
 ## What we collect when you sign in
 You need an account only for online play, friends and stats.
@@ -19,9 +20,11 @@ You need an account only for online play, friends and stats.
 | Display name, @handle, favourite role, and the profile photo you choose (optional) | Shown to other players. |
 | Online games you play: roles, votes, results and ratings | Your history, stats, titles and rating. |
 | Friends, friend requests, blocks and reports you make | The friends list, and keeping players safe. |
-| Chat messages in online rooms | Delivered to the room. They are deleted when the room closes. |
+| Chat messages in online rooms, including voice messages you record | Delivered to the room. They are deleted when the room closes. A message another player reports (its text, or the voice recording), even one you deleted, is kept with the report so we can review it. |
 | Feedback you send, with the app version, language and Android version | To answer it and fix problems. |
 | Signed-in devices (a device name you can see in the app) and a notification token for each | Signing out a device, and sending you game invites, friend requests and similar notifications. |
+
+The app uses the microphone only while you record a voice message, and only after you allow it.
 
 We do not collect your location, contacts, phone number or advertising id. There are no ads, no trackers and no
 in-app purchases. We never sell your data.

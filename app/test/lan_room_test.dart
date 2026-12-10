@@ -191,6 +191,42 @@ void main() {
     expect(id1, isNotNull);
   });
 
+  test('1.7.4: one reaction per player (another replaces it); voice messages sent, fetched by who can see them, never edited', () {
+    final (r, ps) = table(3);
+    send(r, ps[0], {'t': 'chat', 'to': -1, 'text': 'hi', 'cid': 'c1'});
+    final id = (ps[0].last('chat')!['msg'] as Map)['id'];
+    send(r, ps[1], {'t': 'react', 'id': id, 'rx': 4});
+    send(r, ps[1], {'t': 'react', 'id': id, 'rx': 0});
+    expect((ps[0].last('chat')!['msg'] as Map)['rx'], {'0': [2]});
+    send(r, ps[1], {'t': 'react', 'id': id, 'rx': 0});
+    expect((ps[0].last('chat')!['msg'] as Map)['rx'], isNull);
+    final data = base64Encode(utf8.encode('\x00\x00\x00\x18ftypM4A fake aac clip'));
+    expect(r.info()['chat2'], isTrue, reason: '[Quin Q6] new guests offer voice and delete only on a host that says so');
+    send(r, ps[0], {'t': 'voice', 'to': -1, 'ms': 4200, 'data': data, 'cid': 'v1'});
+    final v = ps[2].last('chat')!['msg'] as Map;
+    expect([v['voice'], v['text'], ps[0].last('chat')!['cid']], [4200, '🎤', 'v1']);
+    send(r, ps[2], {'t': 'voiceGet', 'id': v['id']});
+    expect(ps[2].last('voiceData'), {'t': 'voiceData', 'id': v['id'], 'data': data});
+    send(r, ps[0], {'t': 'voice', 'to': 2, 'ms': 900, 'data': data, 'cid': 'v2'});
+    final dm = (ps[1].last('chat')!['msg'] as Map)['id'];
+    send(r, ps[2], {'t': 'voiceGet', 'id': dm});
+    expect(ps[2].last('err'), containsPair('ref', 'voice:$dm'));
+    send(r, ps[0], {'t': 'edit', 'id': v['id'], 'text': 'words'});
+    expect(ps[0].last('err')!['error'], 'not_found');
+    send(r, ps[1], {'t': 'del', 'id': v['id']});
+    expect(ps[1].last('err'), containsPair('ref', 'del'));
+    send(r, ps[0], {'t': 'del', 'id': v['id']});
+    expect(ps[2].last('chat')!['msg'], {'id': v['id'], 'from': 1, 'to': -1, 'text': '🚫', 'at': v['at'], 'deleted': true});
+    expect(r.voices.containsKey(v['id']), isFalse);
+    send(r, ps[0], {'t': 'voice', 'to': -1, 'ms': 61000, 'data': data, 'cid': 'v3'});
+    expect(ps[0].last('err'), {'t': 'err', 'error': 'bad_request', 'ref': 'v3'});
+    send(r, ps[0], {'t': 'voice', 'to': -1, 'ms': 1000, 'data': base64Encode(utf8.encode('not an mp4 file')), 'cid': 'v4'}); // [Quin Q2]
+    expect(ps[0].last('err'), containsPair('ref', 'v4'));
+    clock += 60000;
+    for (var i = 0; i < 70; i++) { clock += 2000; send(r, ps[0], {'t': 'voice', 'to': -1, 'ms': 1000, 'data': data, 'cid': 'w$i'}); }
+    expect(r.voices.length, 51, reason: 'the last 50 of Everyone and the 1:1 clip (60 at most)');
+  });
+
   test('"Resume hosting": a snapshot brings back the room, the game and the chat, and play goes on', () {
     final (r, ps) = table(4);
     deal(r, ps);

@@ -88,6 +88,9 @@ On the closed track, Play can take hours after a rollout before it reports the u
       name, email, user IDs (app functionality + account management); in-app messages, photos, other user content
       (feedback), other actions (game records), device IDs (push token) (app functionality); all optional because
       offline play needs no account. Play accepts it only after Target audience, then press Save on its Preview.
+      **1.7.4 (voice messages):** add Audio → Voice or sound recordings: collected, not shared, optional, not
+      ephemeral (kept in the room until it closes; a reported one with the report), app functionality. The app now
+      asks for RECORD_AUDIO (merged from the `record` plugin).
 - [x] **Content rating** (IARC terms agreed, his OK 2026-12-03): PEGI 7, ESRB Everyone 10+, USK 6, Saudi Arabia 16,
       rest of world 7+. Answers: violence referred to in text only (realistic setting, no blood), dark overtones,
       users interact (chat) with block, report and moderation, nothing else.

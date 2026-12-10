@@ -100,7 +100,7 @@ void main() {
     await frames(t);
     await tapKey(t, 'chat');
     await frames(t);
-    final box = find.byKey(const Key('chatText')), send = find.byKey(const Key('chatSend'));
+    final box = find.byKey(const Key('chatText')), send = find.byKey(const Key('chatMic')); // 1.7.4: the mic sits where Send does
     expect((t.getCenter(send).dy - t.getCenter(box).dy).abs(), lessThan(3), reason: '#5: Send centred on the box');
     expect(find.text('0/200'), findsNothing, reason: 'no counter line pushing the box up');
     // [QA] "@" in the middle of a sentence, then a filter that matches nobody

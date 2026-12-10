@@ -45,7 +45,10 @@ class _StatsState extends State<StatsScreen> {
           for (final (k, t) in opts) ChoiceChip(key: Key('${key}_$k'), label: Text(t), selected: now == k, onSelected: (_) { set(k); _load(); }),
         ]);
     return Scaffold(
-      appBar: AppBar(title: Text(l.statsT, style: head.copyWith(fontSize: 20))),
+      appBar: AppBar(title: Text(l.statsT, style: head.copyWith(fontSize: 20)), actions: [
+        IconButton(key: const Key('ladder'), tooltip: l.rkLadderT, icon: Icon(Icons.military_tech_outlined, color: C.gold),
+            onPressed: () => showTierLadder(context, mine: (data?['me'] as Map?)?['tier'] as String?)),
+      ]),
       body: Column(children: [
         Padding(padding: const EdgeInsets.fromLTRB(16, 8, 16, 4), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           chips([('current', l.rkSeason), ('all', l.rkAllTime)], season, (k) => season = k, 'season'),
@@ -92,7 +95,7 @@ class _StatsState extends State<StatsScreen> {
           SizedBox(width: 30, child: Text('$rank', style: head.copyWith(fontSize: 17, color: rank == 1 ? C.gold : C.mute))),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(p['name'] as String, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700)),
-            Text(tierName(l, tier), key: Key('tier_${p['uid']}'), style: TextStyle(color: tierColor(tier), fontSize: 12, fontWeight: FontWeight.w700)),
+            tierBadge(l, tier, key: Key('tier_${p['uid']}')),
           ])),
           Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
             Text('${p['rating']}', key: Key('rate_${p['uid']}'), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),

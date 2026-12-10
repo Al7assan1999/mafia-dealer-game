@@ -155,6 +155,21 @@ describe('safety: block, report, ban (Sprint 5)', () => {
     expect((await t.call('GET', '/v1/blocks', { token: a.token })).json.blocked).toEqual([]);
   });
 
+  it('1.7.4 [Quin N1]: a reported voice message: the list says so without the clip; the admin fetches the clip alone; 20 reports a day', async () => {
+    const t = await setup(), a = await t.user('Sami'), b = await t.user('Hokan'), admin = await t.user('Boss');
+    t.env.ADMIN_IDS = admin.id;
+    const clip = btoa('\0\0\0\x18ftypM4A clip');
+    await DB().prepare("INSERT INTO reports (id, reporter_id, reported_id, reason, snapshot, created_at) VALUES ('r1', ?, ?, 'harassment', ?, 1)")
+      .bind(a.id, b.id, JSON.stringify({ display: 'hokan', handle: 'Hokan', room: '123456', msgId: 4, message: { text: '🎤', at: 1, deleted: true, voice: clip } })).run();
+    const list = (await t.call('GET', '/v1/admin/reports', { token: admin.token })).json.reports;
+    expect(list[0].message).toEqual({ text: '🎤', at: 1, deleted: true, voice: true });
+    const r = await t.call('GET', '/v1/admin/reports/r1/voice', { token: admin.token });
+    expect(r.status).toBe(200);
+    expect((await t.call('GET', '/v1/admin/reports/r1/voice', { token: a.token })).status).toBe(403);
+    for (let i = 0; i < 20; i++) expect((await t.call('POST', '/v1/reports', { token: a.token, body: { userId: b.id, reason: 'spam' } })).status).toBe(200);
+    expect((await t.call('POST', '/v1/reports', { token: a.token, body: { userId: b.id, reason: 'spam' } })).status).toBe(429);
+  });
+
   it('report a player; only the admin sees reports; a ban signs them out and refuses new sign-ins; reports outlive the account', async () => {
     const t = await setup(), a = await t.user('Sami'), b = await t.user('Hokan'), admin = await t.user('Boss');
     expect((await t.call('POST', '/v1/reports', { token: a.token, body: { userId: b.id, reason: 'spam', note: 'ads in chat' } })).json).toEqual({ ok: true });

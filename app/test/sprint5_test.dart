@@ -70,6 +70,7 @@ void main() {
       r.last.drop();
       await frames(t);
       await t.enterText(find.byKey(const Key('chatText')), 'are you there?');
+      await t.pump(); // 1.7.4: Send takes the mic's place on the next frame (no time passes: still dropped)
       await tapKey(t, 'chatSend');
       expect(sentOf(r, 'chat'), isEmpty);
       await t.pump(const Duration(seconds: 2));
