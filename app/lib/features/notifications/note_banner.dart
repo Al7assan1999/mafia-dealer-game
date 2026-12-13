@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:mafia_dealer/core/feedback.dart';
 import 'package:mafia_dealer/core/ui.dart';
 import 'package:mafia_dealer/features/account/avatar.dart';
 import 'package:mafia_dealer/features/notifications/bell_sheet.dart';
@@ -53,7 +54,7 @@ class _NoteBannerState extends State<NoteBanner> {
     }
     final label = switch (n.kind) { 'invite' || 'let_in' => l.bJoin, 'join_request' => l.letIn, 'friend_request' => l.fAccept, _ => l.bOpen };
     // [S12-5] below the top bar (it covered Friends, the bell and Settings for 6 s), and swiped away up or sideways
-    return Positioned(top: 0, left: 0, right: 0, child: SafeArea(child: Padding(padding: const EdgeInsets.fromLTRB(10, 68, 10, 10), child: Dismissible(
+    return Positioned(top: 0, left: 0, right: 0, child: SafeArea(child: Padding(key: bannerKey, padding: const EdgeInsets.fromLTRB(10, topBarH, 10, 10), child: Dismissible(
       key: ValueKey('banner_${n.id}'), direction: DismissDirection.up, onDismissed: (_) => _close(), child: Dismissible(
       key: ValueKey('bannerX_${n.id}'), direction: DismissDirection.horizontal, onDismissed: (_) => _close(), child: Material(
       key: const Key('noteBanner'), color: C.card2, elevation: 8,

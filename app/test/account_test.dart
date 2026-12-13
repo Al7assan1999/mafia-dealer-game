@@ -152,6 +152,7 @@ void main() {
     final me = s.users[s.idOf('Sami')]!;
     expect(me['display'], 'Sami K');
     expect(me['showOnline'], false);
+    await t.pump(const Duration(seconds: 3)); // [S28] the "saved" toast sits on top for 2.5 s: wait it out
     await tapKey(t, 'preset4');
     await settleUi(t);
     expect(me['avatar'], {'preset': 4});

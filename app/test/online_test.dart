@@ -70,7 +70,7 @@ Map<String, Object?> view(int rev, String phase, {String ph = 'table', Map<Strin
     };
 Map<String, Object?> nightOpts = {'key': 'doctor', 'opts': [for (var i = 0; i < 4; i++) {'seat': i, 'disabled': false, 'self': i == 0, 'teammate': false, 'lastTarget': false, 'lastNight': false, 'mateVotes': 0}], 'skip': null};
 
-Future<({FakeRoom room, Prefs prefs, FakeServer server})> openRoom(WidgetTester t, {Size size = const Size(393, 851), String lang = 'en', double text = 1, bool narrate = true}) async {
+Future<({FakeRoom room, Prefs prefs, FakeServer server})> openRoom(WidgetTester t, {Size size = const Size(393, 851), String lang = 'en', double text = 1, bool narrate = true, List<String>? inviteOnJoin}) async {
   t.view.physicalSize = size;
   t.view.devicePixelRatio = 1;
   t.platformDispatcher.textScaleFactorTestValue = text;
@@ -83,7 +83,7 @@ Future<({FakeRoom room, Prefs prefs, FakeServer server})> openRoom(WidgetTester 
   await t.pumpWidget(MaterialApp(
     theme: noir(), locale: Locale(lang), supportedLocales: L.supportedLocales,
     localizationsDelegates: const [L.delegate, GlobalMaterialLocalizations.delegate, GlobalWidgetsLocalizations.delegate, GlobalCupertinoLocalizations.delegate],
-    home: RoomScreen(account: account, prefs: prefs, audio: Audio(prefs), code: '123456', connect: room.connect),
+    home: RoomScreen(account: account, prefs: prefs, audio: Audio(prefs), code: '123456', connect: room.connect, inviteOnJoin: inviteOnJoin),
   ));
   await t.pump();
   addTearDown(() async { await t.pumpWidget(const SizedBox()); });

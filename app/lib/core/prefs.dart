@@ -29,6 +29,9 @@ class Prefs extends ChangeNotifier {
 
   double get voice => _sp.getDouble('voice') ?? 1;
   set voice(double v) { _sp.setDouble('voice', v); notifyListeners(); }
+  /// [S28] how fast voice messages play in the chat: 1, 1.5 or 2.
+  double get voiceRate => _sp.getDouble('voiceRate') ?? 1;
+  set voiceRate(double v) => _sp.setDouble('voiceRate', v);
   double get sfx => _sp.getDouble('sfx') ?? 1;
   set sfx(double v) { _sp.setDouble('sfx', v); notifyListeners(); }
 

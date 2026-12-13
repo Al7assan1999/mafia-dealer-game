@@ -115,13 +115,26 @@ class _DrawerState extends State<_Drawer> {
   bool _recent(String id) => _sent[id] != null && DateTime.now().difference(_sent[id]!) < const Duration(seconds: 5);
 
   /// Invite from Home (S9-5 AC3): a new online room, opened, with the friend invited once it exists.
+  /// [S28] taps while the room is being made join the one list: one room, every friend on the list invited.
+  final _queue = <String>{};
+  bool _creating = false;
   Future<void> _inviteNew(Person f) async {
-    final l = L.of(context), nav = Navigator.of(context);
+    if (!_queue.add(f.id)) return;
+    setState(() {});
+    if (_creating) return;
+    _creating = true;
+    final l = L.of(context), nav = Navigator.of(context), drawer = ModalRoute.of(context);
     try {
       final code = await widget.account.createRoom();
-      nav.pop();
-      nav.push(MaterialPageRoute(builder: (_) => RoomScreen(account: widget.account, prefs: widget.prefs, audio: widget.audio, code: code, inviteOnJoin: f.id)));
-    } catch (e) { if (mounted) toastErr(context, errText(l, e)); }
+      // [S28 Quin Q1] the drawer may be closed by now (Back) or under another screen: take it away by name, never pop
+      // Home; and if a room opened meanwhile (the banner's Join), this one isn't opened over it
+      if (drawer != null && drawer.isActive) nav.removeRoute(drawer);
+      if (ActiveRoom.instance.conn != null) return;
+      nav.push(MaterialPageRoute(builder: (_) => RoomScreen(account: widget.account, prefs: widget.prefs, audio: widget.audio, code: code, inviteOnJoin: _queue.toList())));
+    } catch (e) {
+      _queue.clear();
+      if (mounted) { toastErr(context, errText(l, e)); } else { toastNav(errText(l, e), error: true); } // [Quin Q1] the drawer closed: still told
+    } finally { _creating = false; if (mounted) setState(() {}); }
   }
 
   @override
@@ -135,7 +148,7 @@ class _DrawerState extends State<_Drawer> {
           if (noRoom && f.online && f.status == 'lobby' && f.j['op'] == true) { // only when I'm in no room (N6)
             return TextButton(key: Key('dAsk_${f.handle}'), onPressed: () => _do(f.id, () => a.askToJoin(f.id)), child: Text(_recent(f.id) ? l.asked : l.askJoin));
           }
-          if (noRoom && f.online) return TextButton(key: Key('dInviteNew_${f.handle}'), onPressed: () => _inviteNew(f), child: Text(l.invite));
+          if (noRoom && f.online) return TextButton(key: Key('dInviteNew_${f.handle}'), onPressed: () => _inviteNew(f), child: Text(_queue.contains(f.id) ? l.invited : l.invite));
           return const SizedBox.shrink();
         }
         final w = MediaQuery.sizeOf(context).width;

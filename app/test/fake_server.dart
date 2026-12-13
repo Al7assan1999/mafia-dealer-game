@@ -1,3 +1,4 @@
+import 'dart:async';
 // A small in-memory stand-in for the server's REST API (the real one is tested in server/), so the app's account
 // screens can be tested without a network. Switches: offline (no network), and codes / Google tokens are known.
 import 'dart:convert';
@@ -49,6 +50,11 @@ class FakeServer {
   List<Map<String, Object?>> oldGamesAnswer = [];
   bool oldGamesDown = false; // [1.2.1] GET /v1/legacy/games fails
   var _n = 0;
+  // [S28] POST /v1/rooms: how many were made, held until roomGate completes, or failing; the invites sent
+  int roomsMade = 0;
+  Completer<void>? roomGate;
+  bool roomFails = false;
+  final invites = <Map<String, Object?>>[];
 
   Api api() => Api(base: 'https://fake', client: MockClient(_handle));
 
@@ -277,6 +283,8 @@ class FakeServer {
     if (path == '/v1/legacy/import') { final a = importAnswer; return a is String ? err(a == 'busy' ? 502 : 404, a) : ok(a); }
     if (path == '/v1/legacy/games') return oldGamesDown ? err(500, 'server') : ok({'games': oldGamesAnswer});
     if (path.startsWith('/v1/rooms/') && m == 'GET') return openRooms.contains(path.split('/').last) ? ok({'open': true, 'status': 'lobby', 'host': 'x'}) : err(404, 'no_room');
+    if (path == '/v1/rooms' && m == 'POST') { roomsMade++; await roomGate?.future; return roomFails ? err(500, 'server') : ok({'code': 'ABCDEF'}); }
+    if (path == '/v1/invites' && m == 'POST') { invites.add(body); return ok({'ok': true}); }
     if (path == '/v1/notifications' && m == 'GET') {
       final l = notes.where((n) => n['to'] == me).toList();
       return ok({'notifications': l, 'unread': l.where((n) => n['read'] != true).length});

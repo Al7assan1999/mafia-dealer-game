@@ -36,6 +36,13 @@ class ChatScreen extends StatefulWidget {
   final bool out; // I'm out of the running game: Everyone reaches only out players
   /// Tests: what a recording gives (there's no microphone in a widget test).
   static Uint8List? testClip;
+  /// [S28] Tests run silent (no player): every player call is noted here, and a test moves the playhead with testPos / testEnd.
+  @visibleForTesting
+  static final testCalls = <String>[];
+  @visibleForTesting
+  static void Function(int ms)? testPos;
+  @visibleForTesting
+  static void Function()? testEnd;
   @override
   State<ChatScreen> createState() => _ChatState();
 }
@@ -54,8 +61,13 @@ class _ChatState extends State<ChatScreen> {
   bool _starting = false, _stopping = false; // [Quin Q4, N4] a tap while the mic is still opening or closing does nothing
   Timer? _recTick;
   AudioPlayer? _player;
-  int? _playing, _playMs;
-  double _played = 0;
+  // [S28] _cur: the voice message being played or paused (its id), _on: playing; _loaded: the clip in the player;
+  // _at: where each started message is (ms), kept while the chat is open and gone at its end; _drag: the slider mid-drag
+  int? _cur, _loaded;
+  bool _on = false;
+  final _at = <int, int>{};
+  (int, double)? _drag; // [S28 Quin Q4] which message is mid-drag, and where: the others don't move
+  int _gen = 0;
 
   @override
   void initState() {
@@ -86,14 +98,15 @@ class _ChatState extends State<ChatScreen> {
       try {
         final r = _rec ??= AudioRecorder();
         if (!await r.hasPermission()) { if (mounted) toastErr(context, l.micDenied); return; }
-        await _player?.stop();
+        await _pause(); // [S28 Quin Q5] a pause keeps the place (stop() reset it to 0:00)
         await r.start(const RecordConfig(encoder: AudioEncoder.aacLc, bitRate: 24000, sampleRate: 16000, numChannels: 1),
             path: '${(await getTemporaryDirectory()).path}/voice_${DateTime.now().microsecondsSinceEpoch}.m4a'); // [Quin Q5] one file each
       } catch (_) { if (mounted) toastErr(context, l.micFailed); return; }
     }
     if (!mounted) return;
     HapticFeedback.selectionClick();
-    setState(() { _recMs = 0; _recTo = to; _recReply = replyTo?['id'] as int?; _playing = null; });
+    setState(() { _recMs = 0; _recTo = to; _recReply = replyTo?['id'] as int?; });
+    await _pause(); // [S28] recording pauses what plays
     _recSw..reset()..start();
     _recTick?.cancel();
     _recTick = Timer.periodic(const Duration(milliseconds: 100), (_) {
@@ -126,20 +139,66 @@ class _ChatState extends State<ChatScreen> {
     if (replyTo?['id'] == _recReply) setState(() => replyTo = null);
   }
 
-  /// Plays a voice message (a second tap stops it).
-  Future<void> _play(Map<String, Object?> m) async {
+  Future<void> _pause() async {
+    _on = false; _gen++; // a clip still being fetched is not started
+    if (_loaded == null) return;
+    if (Audio.silent) { ChatScreen.testCalls.add('pause'); } else { await _player?.pause(); }
+  }
+  void _onPos(int ms) { if (mounted && _loaded != null) setState(() => _at[_loaded!] = ms); }
+  void _onEnd() { if (mounted) setState(() { _at.remove(_loaded); _on = false; _cur = null; _loaded = null; }); }
+
+  /// [S28] A tap plays, pauses and resumes a voice message; starting another pauses this one where it is. [from]: a drag
+  /// on a message that isn't in the player yet starts it from there.
+  Future<void> _play(Map<String, Object?> m, {int? from}) async {
     final id = m['id'] as int, l = L.of(context);
-    await _player?.stop();
-    if (_playing == id) return setState(() { _playing = null; _played = 0; });
-    setState(() { _playing = id; _playMs = m['voice'] as int; _played = 0; });
+    if (_on && _cur == id && from == null) { await _pause(); if (mounted) setState(() {}); return; }
+    if (_on) await _pause();
+    final gen = ++_gen;
+    setState(() { _cur = id; _on = true; _at[id] = from ?? _at[id] ?? 0; });
+    if (_loaded == id) { // paused here: carry on from the same place
+      if (Audio.silent) { ChatScreen.testCalls.add('resume'); } else { await _player?.resume(); }
+      return;
+    }
     final b = await c.voiceOf(id);
-    if (!mounted || _playing != id) return;
-    if (b == null) { setState(() => _playing = null); return toastErr(context, l.voiceGone); }
-    if (Audio.silent) return; // tests
+    if (!mounted) return;
+    if (_gen != gen) { // [S28 Quin Q11] paused or left while fetching: it never started, so no place and no speed chip
+      if (_loaded != id) setState(() { _at.remove(id); if (_cur == id) _cur = null; });
+      return;
+    }
+    if (b == null) { setState(() { _on = false; _cur = null; _at.remove(id); }); return toastErr(context, l.voiceGone); }
+    _loaded = id;
+    final ms = _at[id] ?? 0, rate = widget.account.prefs.voiceRate;
+    if (Audio.silent) { // tests
+      ChatScreen.testCalls..add('play:$id')..addAll([if (ms > 0) 'seek:$ms', 'rate:$rate']);
+      ChatScreen.testPos = _onPos; ChatScreen.testEnd = _onEnd;
+      return;
+    }
     final p = _player ??= AudioPlayer()
-      ..onPositionChanged.listen((d) { if (mounted && _playing != null) setState(() => _played = (d.inMilliseconds / (_playMs ?? 1)).clamp(0.0, 1.0)); })
-      ..onPlayerComplete.listen((_) { if (mounted) setState(() { _playing = null; _played = 0; }); });
-    try { await p.play(BytesSource(b, mimeType: 'audio/mp4')); } catch (_) { if (mounted) setState(() => _playing = null); }
+      ..onPositionChanged.listen((d) => _onPos(d.inMilliseconds))
+      ..onPlayerComplete.listen((_) => _onEnd());
+    try {
+      await p.setSource(BytesSource(b, mimeType: 'audio/mp4'));
+      if (ms > 0) await p.seek(Duration(milliseconds: ms));
+      await p.setPlaybackRate(rate); // [S28 Quin Q10] before it starts: no moment at 1x
+      await p.resume();
+    } catch (_) { if (mounted) setState(() { _on = false; _cur = null; _loaded = null; }); }
+  }
+
+  /// [S28] The slider: a drag or a tap moves a message that is in the player; on one that hasn't played, it fetches it and starts from there.
+  Future<void> _seek(Map<String, Object?> m, double f) async {
+    final id = m['id'] as int, ms = (f.clamp(0.0, 1.0) * (m['voice'] as int)).round();
+    setState(() => _drag = null);
+    if (_loaded != id) return _play(m, from: ms);
+    setState(() => _at[id] = ms);
+    if (Audio.silent) { ChatScreen.testCalls.add('seek:$ms'); } else { await _player?.seek(Duration(milliseconds: ms)); }
+  }
+
+  /// [S28] 1x, 1.5x, 2x, and back: at once, and the next messages (and the next launch) keep it.
+  void _rate() {
+    final p = widget.account.prefs, n = p.voiceRate == 1 ? 1.5 : p.voiceRate == 1.5 ? 2.0 : 1.0;
+    p.voiceRate = n;
+    if (Audio.silent) { ChatScreen.testCalls.add('rate:$n'); } else { _player?.setPlaybackRate(n); }
+    setState(() {});
   }
 
   Map<String, Object?>? memberByCn(int cn) => c.members.where((m) => m['cn'] == cn).firstOrNull;
@@ -301,16 +360,20 @@ class _ChatState extends State<ChatScreen> {
     ])));
   }
 
-  /// A voice message: play / stop, how far it has played, and its length.
+  /// A voice message: play / pause, a slider to drag, the time played (or its length), and the speed while it's started.
   Widget _voice(Map<String, Object?> m, {String? cid, required Color color}) {
-    final on = cid == null && _playing == m['id'];
-    return SizedBox(width: 200, child: Row(children: [
-      IconButton(key: Key('play_${m['id'] ?? cid}'), visualDensity: VisualDensity.compact, padding: EdgeInsets.zero, tooltip: L.of(context).voicePlay,
-          icon: Icon(on ? Icons.stop_circle_outlined : Icons.play_circle_outline, color: color, size: 32), onPressed: cid == null && _recMs == null ? () => _play(m) : null), // [Quin Q14] not into the mic
-      const SizedBox(width: 6),
-      Expanded(child: LinearProgressIndicator(value: on ? _played : 0, minHeight: 3, color: color, backgroundColor: color.withValues(alpha: .3))),
-      const SizedBox(width: 8),
-      Text(clock(m['voice'] as int), textDirection: TextDirection.ltr, style: TextStyle(color: color, fontSize: 12)),
+    final id = m['id'], len = m['voice'] as int, on = cid == null && _on && _cur == id, at = cid == null ? _at[id] : null, can = cid == null && _recMs == null; // [Quin Q14] not into the mic
+    final d = _drag, drag = d != null && d.$1 == id ? d.$2 : null; // (a message still sending has no id)
+    final v = (drag ?? (at ?? 0) / len).clamp(0.0, 1.0), rate = widget.account.prefs.voiceRate;
+    return ConstrainedBox(constraints: const BoxConstraints(maxWidth: 236), child: Row(children: [ // [S28 Quin Q13] narrower on a 320 dp phone
+      IconButton(key: Key('play_${id ?? cid}'), visualDensity: VisualDensity.compact, padding: EdgeInsets.zero, tooltip: L.of(context).voicePlay,
+          icon: Icon(on ? Icons.pause_circle_outline : Icons.play_circle_outline, color: color, size: 32), onPressed: can ? () => _play(m) : null),
+      Expanded(child: SliderTheme(data: SliderTheme.of(context).copyWith(trackHeight: 3, activeTrackColor: color, inactiveTrackColor: color.withValues(alpha: .3), thumbColor: color,
+              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 5), overlayShape: const RoundSliderOverlayShape(overlayRadius: 12), disabledActiveTrackColor: color.withValues(alpha: .5), disabledInactiveTrackColor: color.withValues(alpha: .3), disabledThumbColor: color.withValues(alpha: .5)),
+          child: Slider(key: Key('voiceSlider_${id ?? cid}'), value: v, semanticFormatterCallback: (x) => clock((x * len).round()), onChanged: can ? (x) => setState(() => _drag = (id as int, x)) : null, onChangeEnd: can ? (x) => _seek(m, x) : null))),
+      Text(clock(drag != null ? (drag * len).round() : at ?? len), textDirection: TextDirection.ltr, style: TextStyle(color: color, fontSize: 12)),
+      if (at != null) InkWell(key: Key('voiceRate_$id'), onTap: _rate, child: Padding(padding: const EdgeInsets.fromLTRB(8, 12, 4, 12), // [S28 Quin Q12] a bigger target
+          child: Text('${rate == rate.truncate() ? rate.toInt() : rate}×', textDirection: TextDirection.ltr, style: TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.w700)))),
     ]));
   }
 

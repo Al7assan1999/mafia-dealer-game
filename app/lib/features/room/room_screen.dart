@@ -48,7 +48,7 @@ class RoomScreen extends StatefulWidget {
   const RoomScreen({super.key, required this.account, required this.prefs, required this.audio, required this.code, this.connect,
       this.api, this.lan = false, this.lanHost = false, this.relocate, this.onClose, this.existing, this.inviteOnJoin});
   final RoomConn? existing; // back from minimized: the same connection (S9-1)
-  final String? inviteOnJoin; // Invite from Home (S9-5): invite this friend once the room is open
+  final List<String>? inviteOnJoin; // Invite from Home (S9-5, S28: many): invite these friends once the room is open
   final Api? api; // Wi-Fi: the host phone's server
   final bool lan, lanHost; // a Wi-Fi room / this phone hosts it
   final Future<Api?> Function()? relocate; // Wi-Fi: find the host again if its address changed
@@ -152,7 +152,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     }
     if (room != null && c.isHost && widget.inviteOnJoin != null && !_invited) {
       _invited = true; // S9-5: Invite from Home, once the room exists
-      Future.delayed(const Duration(milliseconds: 600), () => widget.account.invite(widget.inviteOnJoin!, widget.code).catchError((_) {}));
+      Future.delayed(const Duration(milliseconds: 600), () { for (final id in widget.inviteOnJoin!) { widget.account.invite(id, widget.code).catchError((_) {}); } });
     }
     if (mounted) setState(() {});
   }

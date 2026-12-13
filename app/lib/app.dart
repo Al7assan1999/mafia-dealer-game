@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:mafia_dealer/core/feedback.dart';
 import 'package:mafia_dealer/core/audio.dart';
 import 'package:mafia_dealer/core/prefs.dart';
 import 'package:mafia_dealer/core/ui.dart';
@@ -43,6 +44,7 @@ class _AppState extends State<App> {
           title: 'Mafia Dealer',
           debugShowCheckedModeBanner: false,
           navigatorKey: ActiveRoom.navigatorKey,
+          navigatorObservers: [toastRoutes], // [S28] the toast measures the screen on top
           scaffoldMessengerKey: ActiveRoom.messengerKey,
           // the room bar while minimized; a long-press opens the friends drawer with Invite ready (P4)
           // [his look note] Android's "Bold text" made every line bold; the old app (a web view) ignored it, and he wants

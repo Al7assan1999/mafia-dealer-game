@@ -201,7 +201,7 @@ class Sig {
     dialogs = find.byType(Dialog).evaluate().length + find.byType(AlertDialog).evaluate().length;
     sheets = find.byType(BottomSheet).evaluate().length;
     menus = find.byWidgetPredicate((w) => w is PopupMenuItem || w is DropdownMenuItem).evaluate().length;
-    snack = find.byType(SnackBar).evaluate().map(_firstText).whereType<String>().join(' ');
+    snack = find.byKey(const Key('toast')).evaluate().map(_firstText).whereType<String>().join(' ');
     texts = {for (final e in find.byType(Text).evaluate()) ((e.widget as Text).data ?? '').trim()}..remove('');
     states = [
       for (final e in find.byType(Switch).evaluate()) 'sw${(e.widget as Switch).value}',

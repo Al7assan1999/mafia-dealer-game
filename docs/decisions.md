@@ -218,3 +218,5 @@ outcome (agreed / his ruling / waiting), one line of why. Decisions before 2026-
   changes (the Mayor, the other roles, best-per-role's rule). Applied to every game: all ratings, seasons, the +5 MVP
   bonus and role stats recalculated from the records (scripts/ratings.ts); all time stays the best season. History
   shows the MVP for old games too (the list replays their record) and in the Wi-Fi list.
+- 2026-12-13 · Home scrolling (his list of 2026-12-13): **option A, the Continue card**: resume / Back to room / Wi-Fi lines in one card that takes the big logo's place, so the main buttons stay put. Why: the extras pushed Home past the screen (measured: up to 325 px on 360×640). In Sprint 28 with voice pause/speed/seek, top toasts and one room for many invites.
+- 2026-12-13 · Sprint 28 PRD signed off as written ("Sign off as is"): Q1–Q3 take Ben's recommendations (the voice speed is remembered on the phone; the Arabic slider follows the reading direction; a toast under the invite banner). P1–P3 not ruled: kept as proposals for later.

@@ -72,7 +72,7 @@ void main() {
       await frames(t, 3);
       final p = t.renderObject<RenderParagraph>(find.text('Profile saved'));
       expect(p.text.style?.color, C.text);
-      expect(t.widget<SnackBar>(find.byType(SnackBar)).backgroundColor ?? Theme.of(t.element(find.byType(SnackBar))).snackBarTheme.backgroundColor, C.card2);
+      expect(t.widget<Material>(find.byKey(const Key('toast'))).color, C.card2); // [S28] the toast is on top now
     });
   }
 

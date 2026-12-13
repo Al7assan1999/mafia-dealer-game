@@ -72,7 +72,7 @@ void main() {
     await frames(t);
     expect(find.byKey(const Key('roomNote')), findsOneWidget);
     expect(find.text('P3 buzzed you'), findsOneWidget);
-    expect(find.byType(SnackBar), findsNothing);
+    expect(find.byKey(const Key('toast')), findsNothing);
     await t.pump(const Duration(seconds: 3));
     expect(find.byKey(const Key('roomNote')), findsNothing, reason: 'gone after 2.5 s');
   });

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:mafia_dealer/core/feedback.dart';
 import 'package:mafia_dealer/state/room_conn.dart';
 import 'package:mafia_dealer/l10n/app_localizations.dart';
 
@@ -10,7 +11,7 @@ import 'package:mafia_dealer/l10n/app_localizations.dart';
 class ActiveRoom extends ChangeNotifier {
   ActiveRoom._();
   static final instance = ActiveRoom._();
-  static final navigatorKey = GlobalKey<NavigatorState>();
+  static final navigatorKey = appNavigatorKey;
   static final messengerKey = GlobalKey<ScaffoldMessengerState>();
 
   RoomConn? conn;
@@ -34,8 +35,7 @@ class ActiveRoom extends ChangeNotifier {
       final l = L.of(ctx), who = c.members.where((x) => x['uid'] == m['from']).firstOrNull?['display'] as String?;
       alert?.call(m);
       // [1.1.1 hotfix] a new buzz replaces the last one (they used to queue, 4 s each), and goes in 2.5 s
-      messengerKey.currentState?..hideCurrentSnackBar()..showSnackBar(SnackBar(duration: const Duration(milliseconds: 2500),
-          content: Text(m['t'] == 'buzz' ? l.buzzed(who ?? '?') : l.pingedYou)));
+      toastNav(m['t'] == 'buzz' ? l.buzzed(who ?? '?') : l.pingedYou); // [S28] on top, 2.5 s
     });
     notifyListeners();
   }
@@ -48,14 +48,14 @@ class ActiveRoom extends ChangeNotifier {
       final l = ctx == null ? null : L.of(ctx);
       final msg = l == null ? null : c.bye == 'kicked' ? l.eKicked : l.roomClosed;
       _drop(dispose: true);
-      if (msg != null) messengerKey.currentState?.showSnackBar(SnackBar(content: Text(msg)));
+      if (msg != null) toastNav(msg);
       return;
     }
     if (c.view != null) { // the roles are dealt: back to the room
       HapticFeedback.heavyImpact();
       reopen();
       final l = navigatorKey.currentContext == null ? null : L.of(navigatorKey.currentContext!);
-      if (l != null) messengerKey.currentState?.showSnackBar(SnackBar(content: Text(l.rolesDealt)));
+      if (l != null) toastNav(l.rolesDealt);
     }
     notifyListeners(); // members, unread chat
   }
