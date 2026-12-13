@@ -36,19 +36,24 @@ void main() {
     expect(find.descendant(of: find.byKey(const Key('tier_a')), matching: find.text('Gold')), findsOneWidget);
     expect(find.text('63% · 57 games'), findsOneWidget, reason: 'the win rate, second');
     expect(t.widget<Text>(find.byKey(const Key('myToGo'))).data, '7 more games to be ranked');
+    await tapKey(t, 'tab_roles');
+    await frames(t);
     expect(find.byKey(const Key('best_godfather')), findsOneWidget);
     expect(find.text('Godfather'), findsOneWidget);
+    await tapKey(t, 'tab_board');
+    await frames(t);
     expect(s.ranksAsked.last, 'mode=*&scope=global&season=current', reason: 'the season, everyone, all modes first (Q12, P6)');
     await tapKey(t, 'scope_friends');
     await frames(t);
     expect(s.ranksAsked.last, 'mode=*&scope=friends&season=current');
     await tapKey(t, 'season_all');
     await frames(t);
-    await t.ensureVisible(find.byKey(const Key('mode_jester')));
+    await tapKey(t, 'modeMenu');
     await tapKey(t, 'mode_jester');
     await frames(t);
     expect(s.ranksAsked.last, 'mode=jester&scope=friends&season=all');
     s.ranksAnswer = {...s.ranksAnswer, 'rows': []};
+    await tapKey(t, 'modeMenu');
     await tapKey(t, 'mode_classic');
     await frames(t);
     expect(find.text('Nobody has 10 rated games here yet.'), findsOneWidget);
@@ -89,7 +94,7 @@ void main() {
       await frames(t);
       final f = find.byKey(const Key('rankChange'));
       if (f.evaluate().isEmpty) return null;
-      expect(find.descendant(of: f, matching: find.byType(Icon)), findsOneWidget, reason: '[Quin Q10] the tier icon');
+      expect(find.descendant(of: f, matching: find.byType(TierEmblem)), findsOneWidget, reason: '[Quin Q10] the tier emblem');
       return t.widget<Text>(f).textSpan!.toPlainText().replaceAll('\uFFFC', ''); // the icon is a placeholder in the text
     }
     s.rankGameAnswer = {'change': 18, 'result': 'win', 'mvp': 0, 'mode': 'classic', 'season': '2027-01', 'rating': 1214, 'tier': 'gold', 'placement': false};
@@ -111,23 +116,20 @@ void main() {
     expect([tierName(en, 'bronze'), tierName(en, 'master'), tierName(ar, 'gold')], ['Bronze', 'Master', 'ذهبي']);
   });
 
-  testWidgets('1.7.4: the rank ladder: every tier highest first with its points and icon, mine marked (Alhassan)', (t) async {
+  testWidgets('1.7.4, S29: the rank ladder carousel: opens on my tier with its points, mine marked (Alhassan)', (t) async {
     final s = FakeServer()..ranksAnswer = {'mode': '*', 'season': '2027-01', 'rows': [rk('a', 'Farouq', 1370, 'gold', 57, 36)],
         'me': {'rating': 1250, 'tier': 'gold', 'games': 30, 'wins': 18, 'toGo': 0}}
       ..rankRolesAnswer = {'roles': {}};
     await signedIn(t, s);
     await tapKey(t, 'stats');
     await frames(t);
-    expect(find.descendant(of: find.byKey(const Key('tier_a')), matching: find.byIcon(tierIcon('gold'))), findsOneWidget, reason: 'each tier has its icon');
-    await tapKey(t, 'ladder');
-    await frames(t);
-    final ys = [for (final k in ['master', 'platinum', 'gold', 'silver', 'bronze']) t.getTopLeft(find.byKey(Key('ladder_$k'))).dy];
-    expect([...ys]..sort(), ys, reason: 'the highest first');
-    expect(find.descendant(of: find.byKey(const Key('ladder_master')), matching: find.text('1600+ points')), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const Key('tier_a')), matching: find.byWidgetPredicate((w) => w is TierEmblem && w.tier == 'gold')), findsOneWidget, reason: 'each tier has its emblem');
     expect(find.descendant(of: find.byKey(const Key('ladder_gold')), matching: find.text('1200–1399 points')), findsOneWidget);
-    expect(find.descendant(of: find.byKey(const Key('ladder_bronze')), matching: find.text('below 1000 points')), findsOneWidget);
     expect(find.descendant(of: find.byKey(const Key('ladder_gold')), matching: find.text('You')), findsOneWidget);
     expect(find.descendant(of: find.byKey(const Key('ladder_silver')), matching: find.text('You')), findsNothing);
+    await tapKey(t, 'ladder');
+    await frames(t);
+    expect(find.descendant(of: find.byType(BottomSheet), matching: find.byKey(const Key('ladder_gold'))), findsOneWidget, reason: 'the medal opens the same carousel');
   });
 
   test('the ladder matches TIERS in the engine', () {

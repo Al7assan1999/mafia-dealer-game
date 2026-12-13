@@ -89,10 +89,10 @@ class _PlayerState extends State<PlayerScreen> {
           Text('${x['rating']}', key: Key(key), style: head.copyWith(fontSize: 22)),
           tierBadge(l, x['tier'] as String),
         ]));
-    // 1.7.4: a tap shows every tier in order
+    // 1.7.4: a tap shows every tier in order ([S29] the carousel, centred on this player's tier)
     // [Quin Q8] "You" marks the tier only on my own profile
     final self = widget.playerKey == 'u:${widget.account.me?['id']}';
-    return InkWell(onTap: () => showTierLadder(context, mine: self ? all['tier'] as String : null), child: Container(
+    return InkWell(onTap: () => showTierLadder(context, centre: all['tier'] as String, rating: self ? all['rating'] as int : null), child: Container(
       key: const Key('rankCard'), padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(color: C.card, border: Border.all(color: tierColor(all['tier'] as String)), borderRadius: BorderRadius.circular(C.p.radius)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [

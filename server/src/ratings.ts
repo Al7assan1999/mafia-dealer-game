@@ -191,15 +191,25 @@ rankRoutes.get('/', async c => {
   const friends = c.req.query('scope') === 'friends';
   const mine = friends ? `AND (r.uid = ? OR r.uid IN (SELECT CASE WHEN a = ? THEN b ELSE a END FROM friendships WHERE (a = ? OR b = ?) AND status = 'accepted'))` : '';
   const { results } = await db.prepare(`SELECT r.uid, u.display AS name, r.rating, r.games, r.wins FROM ratings r JOIN users u ON u.id = r.uid
-    WHERE r.mode = ? AND r.season = ? AND ${ranked} AND ${shown('u')} ${mine} ORDER BY r.rating DESC, r.games DESC LIMIT 100`)
+    WHERE r.mode = ? AND r.season = ? AND ${ranked} AND ${shown('u')} ${mine} ORDER BY r.rating DESC, r.games DESC, r.uid LIMIT 100`) // [S29 Quin Q4] uid: ties keep one order
     .bind(mode, s, ...(friends ? [me.id, me.id, me.id, me.id] : [])).all<{ uid: string; name: string; rating: number; games: number; wins: number }>();
   const all = await db.prepare(`SELECT games FROM ratings WHERE uid = ? AND mode = '*' AND season = 'all'`).bind(me.id).first<{ games: number }>();
   const own = await db.prepare('SELECT rating, games, wins FROM ratings WHERE uid = ? AND mode = ? AND season = ?').bind(me.id, mode, s).first<{ rating: number; games: number; wins: number }>();
+  // [S29] my 1-based place on this same board: the rows that sort strictly before me, +1; null when I'm not on it
+  // [Quin Q4, Q5] on the rows already: their order, no count; else count only the rows ahead (rating >= mine first, for the index)
+  const at = results.findIndex(r => r.uid === me.id);
+  let pos: number | null = at >= 0 ? at + 1 : null;
+  if (at < 0 && own && (all?.games ?? 0) >= RATING.boardGames) {
+    const x = await db.prepare(`SELECT (SELECT COUNT(*) FROM users u WHERE u.id = ? AND ${shown('u')}) AS ok, COUNT(*) AS n FROM ratings r JOIN users u ON u.id = r.uid
+      WHERE r.mode = ? AND r.season = ? AND r.rating >= ? AND (r.rating > ? OR r.games > ? OR (r.games = ? AND r.uid < ?)) AND ${ranked} AND ${shown('u')} ${mine}`)
+      .bind(me.id, mode, s, own.rating, own.rating, own.games, own.games, me.id, ...(friends ? [me.id, me.id, me.id, me.id] : [])).first<{ ok: number; n: number }>();
+    if (x?.ok) pos = x.n + 1;
+  }
   return c.json({
     mode, season: s, boardGames: RATING.boardGames,  // [Quin Q18] the app shows the rule from here (one copy)
     rows: results.map(r => ({ ...r, tier: tierOf(r.rating), me: r.uid === me.id })),
     me: { rating: own?.rating ?? RATING.start, tier: tierOf(own?.rating ?? RATING.start), games: own?.games ?? 0, wins: own?.wins ?? 0,
-      toGo: Math.max(0, RATING.boardGames - (all?.games ?? 0)) },
+      toGo: Math.max(0, RATING.boardGames - (all?.games ?? 0)), pos },
   });
 });
 
